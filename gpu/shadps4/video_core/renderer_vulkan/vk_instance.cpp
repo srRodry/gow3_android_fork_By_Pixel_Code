@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <cstdlib>
 #include <boost/container/static_vector.hpp>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
+#include "gow3_toggles.h"
 #include "common/assert.h"
 #include "common/debug.h"
 #include "common/types.h"
@@ -106,6 +108,9 @@ Instance::Instance(const Frontend::WindowSystemInfo& window_info, s32 physical_d
                    bool enable_validation, bool enable_crash_diagnostic)
     : instance{CreateInstance(window_info.type, enable_validation, enable_crash_diagnostic)},
       physical_devices{EnumeratePhysicalDevices(instance)} {
+    const char* const debug_images = std::getenv("GOW3_VK_IMAGE_DEBUG_NAMES");
+    image_debug_labels = !std::getenv("GOW3_ANDROID_PORT") || enable_validation ||
+                         enable_crash_diagnostic || (debug_images && debug_images[0] == '1');
     if (enable_validation) {
         debug_callback = CreateDebugCallback(*instance);
     }
@@ -761,7 +766,16 @@ bool Instance::CreateDevice() {
     return true;
 }
 
+static VKAPI_ATTR void VKAPI_CALL NoteDeviceMemoryAllocation(
+    VmaAllocator, u32, VkDeviceMemory, VkDeviceSize bytes, void*) {
+    Gow3Stats::vma_blocks.fetch_add(1, std::memory_order_relaxed);
+    Gow3Stats::vma_block_bytes.fetch_add(bytes, std::memory_order_relaxed);
+}
+
 void Instance::CreateAllocator() {
+    static const VmaDeviceMemoryCallbacks memory_callbacks = {
+        .pfnAllocate = NoteDeviceMemoryAllocation,
+    };
     const VmaVulkanFunctions functions = {
         .vkGetInstanceProcAddr = VULKAN_HPP_DEFAULT_DISPATCHER.vkGetInstanceProcAddr,
         .vkGetDeviceProcAddr = VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceProcAddr,
@@ -771,6 +785,7 @@ void Instance::CreateAllocator() {
         .flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT,
         .physicalDevice = physical_device,
         .device = *device,
+        .pDeviceMemoryCallbacks = Gow3Stats::enabled ? &memory_callbacks : nullptr,
         .pVulkanFunctions = &functions,
         .instance = *instance,
         .vulkanApiVersion = TargetVulkanApiVersion,

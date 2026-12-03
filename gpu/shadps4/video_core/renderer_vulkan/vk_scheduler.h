@@ -859,7 +859,9 @@ public:
     void DeferOperation(Common::UniqueFunction<void>&& func) {
         std::unique_lock lk(pending_ops_mutex);
         pending_ops.emplace(std::move(func), CurrentTick());
-        num_pending_ops.fetch_add(1, std::memory_order_release);
+        if (pending_ops.size() == 1) {
+            pending_front_tick.store(pending_ops.front().gpu_tick, std::memory_order_release);
+        }
     }
 
     /// Defers an operation until the gpu has reached the current cpu tick.
@@ -918,7 +920,8 @@ private:
     std::queue<PendingOp> pending_ops;
     std::recursive_mutex pending_ops_mutex;
     u32 pending_polls = 0; // gow3
-    std::atomic<u32> num_pending_ops{0}; ///< gow3: pending_ops.size(), checked without the lock
+    // Zero denotes an empty queue. The actual queue is rechecked under its lock.
+    std::atomic<u64> pending_front_tick{0};
     std::queue<PendingOp> priority_pending_ops;
     std::mutex priority_pending_ops_mutex;
     std::condition_variable_any priority_pending_ops_cv;
