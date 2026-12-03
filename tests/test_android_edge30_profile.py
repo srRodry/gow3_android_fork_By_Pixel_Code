@@ -28,20 +28,21 @@ class Edge30ProfileTests(unittest.TestCase):
                 return launch_env.derive(folder, ini, folder / 'state.json', env)
 
     def test_profile_is_explicit_and_does_not_override_driver(self):
-        self.assertEqual(self.settings, {'render_resolution': '480p', 'engine_fps': '60',
+        self.assertEqual(self.settings, {'render_resolution': '720p', 'engine_fps': '60',
                                          'fps_limit': '30', 'vsync': '1', 'frames_queued': '2'})
         self.assertIn('if (isBionic)', self.home)
         self.assertIn('if (saveAll(Edge30Profile.settings))', self.home)
 
-    def test_verified_game_uses_existing_480p_patch_and_no_high_fps_patch(self):
+    def test_verified_game_uses_existing_720p_patch_and_no_high_fps_patch(self):
         plan = self.plan('0', {'GOW3_ANDROID_PORT': '1'})
-        self.assertIn('Resolution Patch - 480p', plan['patch_names'])
+        self.assertIn('Resolution Patch - 720p', plan['patch_names'])
+        self.assertNotIn('Resolution Patch - 480p', plan['patch_names'])
         self.assertFalse(any(x.startswith('Frame Rate Patch') for x in plan['patch_names']))
         self.assertNotIn('GOW3_FRAME_STATS', plan['updates'])
 
     def test_unknown_game_is_not_patched_by_profile(self):
         plan = self.plan('0', {'GOW3_ANDROID_PORT': '1'}, valid=False)
-        self.assertNotIn('Resolution Patch - 480p', plan['patch_names'])
+        self.assertNotIn('Resolution Patch - 720p', plan['patch_names'])
         self.assertNotIn('GOW3_PATCH_INPUT_RES', plan['updates'])
 
     def test_diagnostics_are_android_opt_in_and_respect_environment(self):

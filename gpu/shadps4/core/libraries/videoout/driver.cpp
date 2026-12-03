@@ -522,17 +522,20 @@ void VideoOutDriver::Flip(const Request& req) {
                 std::sort(sorted.begin(), sorted.end());
                 const double median = sorted[sorted.size() / 2];
                 double sum = 0, sq = 0;
-                u32 spikes = 0;
+                u32 spikes = 0, over_budget = 0;
                 for (const double ms : intervals) {
                     sum += ms;
                     sq += ms * ms;
                     spikes += ms > 1.5 * median;
+                    // Fixed 30 FPS budget plus a small tolerance for timer/vblank jitter.
+                    over_budget += ms > 34.0;
                 }
                 const double mean = sum / intervals.size();
                 std::printf("Frame pacing: median %.2f ms, stddev %.2f ms, p99 %.2f ms, "
-                            "%u frames over 1.5x median\n",
+                            "%u frames over 1.5x median; %u/%zu over 34 ms\n",
                             median, std::sqrt(std::max(0.0, sq / intervals.size() - mean * mean)),
-                            sorted[std::min(sorted.size() - 1, sorted.size() * 99 / 100)], spikes);
+                            sorted[std::min(sorted.size() - 1, sorted.size() * 99 / 100)], spikes,
+                            over_budget, intervals.size());
             }
             intervals.clear();
             window_start = now;

@@ -163,10 +163,10 @@
     <string name="folder_choose_update">选择升级补丁目录</string>
     <string name="folder_choose_game">选择游戏目录</string>
     <string name="no_folder_picker_fmt">没有目录选择器：%1$s</string>
-    <string name="edge30_profile_title">Edge 30 Ultra • 30 FPS 目标</string>
+    <string name="edge30_profile_title">Edge 30 Ultra • 720p / 30 FPS 目标</string>
     <string name="edge30_profile_active">已选择 Edge 30 Ultra 配置</string>
     <string name="edge30_profile_apply">应用配置</string>
-    <string name="edge30_profile_details">下次启动时使用 480p 渲染、原生引擎节奏、30 FPS 上限、垂直同步及两帧队列。不更改驱动或存档。实际性能和游戏速度需在设备上验证。</string>
+    <string name="edge30_profile_details">下次启动时使用 720p 渲染、原生引擎节奏、30 FPS 上限、垂直同步及两帧队列。不更改驱动或存档。实际性能和游戏速度需在设备上验证。</string>
     <string name="frame_stats_label">帧时间诊断</string>
     <string name="frame_stats_desc">重启游戏后将帧时间与卡顿写入日志。仅在短时测试中启用，以免额外开销。</string>
 </resources>

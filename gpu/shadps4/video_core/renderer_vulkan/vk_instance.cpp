@@ -954,6 +954,30 @@ bool Instance::IsFormatSupported(const vk::Format format,
     return (GetFormatFeatureFlags(format) & flags) == flags;
 }
 
+vk::ResultValue<vk::ImageFormatProperties2> Instance::GetImageFormatPropertiesCached(
+    const vk::PhysicalDeviceImageFormatInfo2& info) const {
+    if (info.pNext) {
+        return physical_device.getImageFormatProperties2(info);
+    }
+    const std::array<u32, 5> key{
+        static_cast<u32>(info.format), static_cast<u32>(info.type), static_cast<u32>(info.tiling),
+        static_cast<u32>(static_cast<VkImageUsageFlags>(info.usage)),
+        static_cast<u32>(static_cast<VkImageCreateFlags>(info.flags)),
+    };
+    std::scoped_lock lock{image_format_properties_mutex};
+    if (const auto it = image_format_properties_cache.find(key);
+        it != image_format_properties_cache.end()) {
+        return it->second;
+    }
+    auto queried = physical_device.getImageFormatProperties2(info);
+    if ((queried.result == vk::Result::eSuccess ||
+         queried.result == vk::Result::eErrorFormatNotSupported) &&
+        image_format_properties_cache.size() < 256) {
+        image_format_properties_cache.emplace(key, queried);
+    }
+    return queried;
+}
+
 vk::Format Instance::GetSupportedFormat(const vk::Format format,
                                         const vk::FormatFeatureFlags2 flags) const {
     if (!IsFormatSupported(format, flags)) [[unlikely]] {

@@ -167,14 +167,14 @@ Image::Image(const Vulkan::Instance& instance, Vulkan::Runtime& runtime_,
         .flags = flags,
     };
     auto image_format_properties =
-        instance.GetPhysicalDevice().getImageFormatProperties2(format_info);
+        instance.GetImageFormatPropertiesCached(format_info);
     // gow3: storage usage is speculative (see ImageUsageFlags). Drivers that refuse it for a
     // format (AMD's Windows driver for BC6H) get the image without it: creating the unsupported
     // combination anyway loses the device a few frames later.
     if (image_format_properties.result == vk::Result::eErrorFormatNotSupported &&
         (usage_flags & vk::ImageUsageFlagBits::eStorage)) {
         format_info.usage = usage_flags & ~vk::ImageUsageFlagBits::eStorage;
-        image_format_properties = instance.GetPhysicalDevice().getImageFormatProperties2(format_info);
+        image_format_properties = instance.GetImageFormatPropertiesCached(format_info);
         if (image_format_properties.result == vk::Result::eSuccess) {
             usage_flags = format_info.usage;
             format_features = FormatFeatureFlags(usage_flags);
