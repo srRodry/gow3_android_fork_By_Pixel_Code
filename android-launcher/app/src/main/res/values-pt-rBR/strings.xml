@@ -349,4 +349,7 @@
     <string name="about_license_missing">Os avisos de licença não estão disponíveis nesta versão.</string>
     <string name="popup_close">Fechar</string>
     <string name="fps_target_description">O motor e o VBlank virtual seguem o FPS escolhido. A tela exibe apenas os quadros que sua frequência permite.</string>
+    <string name="pixel_edge30_profile">Aplicar perfil Edge 30 Ultra: 720p / 30 FPS</string>
+    <string name="pixel_edge30_save_failed">Não foi possível salvar o perfil Edge 30 Ultra.</string>
+    <string name="pixel_frame_stats">Diagnóstico de quadros (próxima abertura)</string>
 </resources>

@@ -123,6 +123,24 @@ internal fun HomeScreen(
                 Text(pkgInstallMessage, color = LauncherColors.textMuted, fontSize = 12.sp)
         }
         HomeSection(stringResource(R.string.home_section_video)) {
+            if (supportsAot) {
+                HomeAction(stringResource(R.string.pixel_edge30_profile),
+                    iconRes = R.drawable.ic_tune, enabled = !aotBusy) {
+                    if (!applyChanges(linkedMapOf("render_resolution" to "720p",
+                            "output_res" to "1280x720", "frames_queued" to "2",
+                            "upscaler" to "off", "preset" to "0",
+                            "fps_limit" to "30", "engine_fps" to "60", "vsync" to "0"))) {
+                        Toast.makeText(context, R.string.pixel_edge30_save_failed, Toast.LENGTH_SHORT).show()
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(stringResource(R.string.pixel_frame_stats), color = LauncherColors.textPrimary,
+                        modifier = Modifier.weight(1f))
+                    Switch(checked = iniValues["frame_stats"] == "1", enabled = !aotBusy,
+                        onCheckedChange = { save("frame_stats", if (it) "1" else "0") })
+                }
+            }
             val fps = FpsSelection.selected(iniValues)
             HomeAction(stringResource(R.string.home_fps_summary_fmt, "$fps FPS"), iconRes = R.drawable.ic_frames, enabled = !aotBusy) {
                 popup = HomePopupKind.FPS

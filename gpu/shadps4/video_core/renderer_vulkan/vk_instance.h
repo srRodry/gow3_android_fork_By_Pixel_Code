@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include <array>
+#include <map>
+#include <mutex>
 #include <span>
 #include <unordered_map>
 
@@ -32,9 +35,19 @@ public:
     /// Returns a formatted string for the driver version
     std::string GetDriverVersionName();
 
+    // Android gameplay needs neither formatted resource names nor driver debug calls.
+    bool WantsImageDebugLabels() const noexcept {
+        return image_debug_labels;
+    }
+
     /// Gets a compatibility format if the format is not supported.
     [[nodiscard]] vk::Format GetSupportedFormat(vk::Format format,
                                                 vk::FormatFeatureFlags2 flags) const;
+
+    // Core format query with no pNext chains. Cache only stable driver responses,
+    // scoped to this physical device; the actual image allocation is unchanged.
+    [[nodiscard]] vk::ResultValue<vk::ImageFormatProperties2>
+    GetImageFormatPropertiesCached(const vk::PhysicalDeviceImageFormatInfo2& info) const;
 
     /// Returns the Vulkan instance
     vk::Instance GetInstance() const {
@@ -559,6 +572,10 @@ private:
 private:
     vk::UniqueInstance instance;
     vk::PhysicalDevice physical_device;
+    mutable std::mutex image_format_properties_mutex;
+    mutable std::map<std::array<u32, 5>, vk::ResultValue<vk::ImageFormatProperties2>>
+        image_format_properties_cache;
+    bool image_debug_labels{true};
     vk::UniqueDevice device;
     vk::PhysicalDeviceProperties properties;
     vk::PhysicalDeviceMemoryProperties memory_properties;

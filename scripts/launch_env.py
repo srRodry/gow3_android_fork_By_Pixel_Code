@@ -95,6 +95,9 @@ def derive(game, config, state_path, env, regional_out=None, patches_dir=None, p
                                              'fsr1': '0', 'rcas': '0'})
         ini = graphics_options.read_ini(config)
     updates = dict(graphics_options.environment(graphics))
+    # Opt in only during gameplay; leave external profiling overrides intact.
+    if android_port and not compile_only and ini.get('frame_stats') == '1' and 'GOW3_FRAME_STATS' not in env:
+        updates['GOW3_FRAME_STATS'] = '1'
     if android_port and env.get('GOW3_BIONIC_RUNNER'):
         try:
             physical_mib = int(env.get('GOW3_DEVICE_MEM_MB', '0'))

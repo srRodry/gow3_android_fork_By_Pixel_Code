@@ -453,14 +453,15 @@ void Scheduler::Wait(u64 tick, std::source_location caller, u64 submit_ns) {
 }
 
 void Scheduler::PopPendingOperations() {
-    if (num_pending_ops.load(std::memory_order_acquire) == 0) {
-        return; // every draw comes here
+    const auto front_hint = pending_front_tick.load(std::memory_order_acquire);
+    if (front_hint == 0 || front_hint >= CurrentTick()) {
+        return; // no completion is possible until these commands are submitted
     }
     std::unique_lock lk(pending_ops_mutex);
     // gow3: this runs on every draw and dispatch. Querying the timeline semaphore is an
     // ioctl, so it is skipped when nothing waits and done once per 32 calls (~0.3 ms; reading
     // the clock per draw instead was itself a hot spot).
-    if (pending_ops.empty()) {
+    if (pending_ops.empty() || pending_ops.front().gpu_tick >= CurrentTick()) {
         return;
     }
     if (!work_semaphore.IsFree(pending_ops.front().gpu_tick)) {
@@ -468,12 +469,16 @@ void Scheduler::PopPendingOperations() {
             return;
         }
         work_semaphore.Refresh();
+        if (!work_semaphore.IsFree(pending_ops.front().gpu_tick)) {
+            return;
+        }
     }
     while (!pending_ops.empty() && work_semaphore.IsFree(pending_ops.front().gpu_tick)) {
         pending_ops.front().callback();
         pending_ops.pop();
-        num_pending_ops.fetch_sub(1, std::memory_order_release);
     }
+    pending_front_tick.store(pending_ops.empty() ? 0 : pending_ops.front().gpu_tick,
+                             std::memory_order_release);
 }
 
 void Scheduler::AllocateWorkerCommandBuffers() {

@@ -374,6 +374,19 @@ void VideoOutDriver::Flip(const Request& req) {
         const u64 t_now[6] = {Gow3Stats::t_resident.load(), Gow3Stats::t_protect.load(),
                               Gow3Stats::t_image_create.load(), Gow3Stats::t_refresh.load(),
                               Gow3Stats::t_staging.load(), Gow3Stats::t_host_wait.load()};
+        static u64 last_vma_ns, last_vma_blocks, last_vma_block_bytes;
+        const u64 vma_ns = Gow3Stats::t_vma_image.load(std::memory_order_relaxed);
+        const u64 vma_blocks = Gow3Stats::vma_blocks.load(std::memory_order_relaxed);
+        const u64 vma_bytes = Gow3Stats::vma_block_bytes.load(std::memory_order_relaxed);
+        if (stall && (vma_ns != last_vma_ns || vma_blocks != last_vma_blocks)) {
+            std::printf("       Vulkan image allocation %.1f ms; %llu new memory blocks (%.1f MiB)\n",
+                        (vma_ns - last_vma_ns) / 1e6,
+                        static_cast<unsigned long long>(vma_blocks - last_vma_blocks),
+                        (vma_bytes - last_vma_block_bytes) / 1048576.0);
+        }
+        last_vma_ns = vma_ns;
+        last_vma_blocks = vma_blocks;
+        last_vma_block_bytes = vma_bytes;
         static u64 last_draws, last_dispatches, last_subs, last_sys, last_user, last_invol, last_vol;
         const u64 draws = Gow3Stats::draws.load(), dispatches = Gow3Stats::dispatches.load(),
                   subs = Gow3Stats::submissions.load(), sys_us = Gow3Stats::gpu_sys_us.load(),
@@ -629,17 +642,20 @@ void VideoOutDriver::Flip(const Request& req) {
                 std::sort(sorted.begin(), sorted.end());
                 const double median = sorted[sorted.size() / 2];
                 double sum = 0, sq = 0;
-                u32 spikes = 0;
+                u32 spikes = 0, over_budget = 0;
                 for (const double ms : intervals) {
                     sum += ms;
                     sq += ms * ms;
                     spikes += ms > 1.5 * median;
+                    // Fixed 30 FPS budget plus a small tolerance for timer/vblank jitter.
+                    over_budget += ms > 34.0;
                 }
                 const double mean = sum / intervals.size();
                 std::printf("Frame pacing: median %.2f ms, stddev %.2f ms, p99 %.2f ms, "
-                            "%u frames over 1.5x median\n",
+                            "%u frames over 1.5x median; %u/%zu over 34 ms\n",
                             median, std::sqrt(std::max(0.0, sq / intervals.size() - mean * mean)),
-                            sorted[std::min(sorted.size() - 1, sorted.size() * 99 / 100)], spikes);
+                            sorted[std::min(sorted.size() - 1, sorted.size() * 99 / 100)], spikes,
+                            over_budget, intervals.size());
             }
             intervals.clear();
             window_start = now;

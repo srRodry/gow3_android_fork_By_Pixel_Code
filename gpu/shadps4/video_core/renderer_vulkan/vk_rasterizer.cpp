@@ -1028,7 +1028,9 @@ static void Ub2ObserveCostDraw(const GraphicsPipeline* pipeline, bool eligible, 
 
 void Rasterizer::Draw(bool is_indexed, u32 index_offset, const PreparedDraw* prepared) {
     RENDERER_TRACE;
-    Gow3Stats::draws.fetch_add(1, std::memory_order_relaxed);
+    if (Gow3Stats::enabled) {
+        Gow3Stats::draws.fetch_add(1, std::memory_order_relaxed);
+    }
 
     // gow3: with the draw pipeline this thread only selects the pipeline and hands the draw
     // to the recording thread (DrawRecord there); draws FilterDraw handles itself run here.

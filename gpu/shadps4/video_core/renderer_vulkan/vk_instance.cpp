@@ -7,6 +7,7 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
+#include "gow3_toggles.h"
 #include "common/assert.h"
 #include "common/debug.h"
 #include "common/types.h"
@@ -108,6 +109,9 @@ Instance::Instance(const Frontend::WindowSystemInfo& window_info, s32 physical_d
                    bool enable_validation, bool enable_crash_diagnostic)
     : instance{CreateInstance(window_info.type, enable_validation, enable_crash_diagnostic)},
       physical_devices{EnumeratePhysicalDevices(instance)} {
+    const char* const debug_images = std::getenv("GOW3_VK_IMAGE_DEBUG_NAMES");
+    image_debug_labels = !std::getenv("GOW3_ANDROID_PORT") || enable_validation ||
+                         enable_crash_diagnostic || (debug_images && debug_images[0] == '1');
     if (enable_validation) {
         debug_callback = CreateDebugCallback(*instance);
     }
@@ -811,7 +815,16 @@ bool Instance::CreateDevice() {
     return true;
 }
 
+static VKAPI_ATTR void VKAPI_CALL NoteDeviceMemoryAllocation(
+    VmaAllocator, u32, VkDeviceMemory, VkDeviceSize bytes, void*) {
+    Gow3Stats::vma_blocks.fetch_add(1, std::memory_order_relaxed);
+    Gow3Stats::vma_block_bytes.fetch_add(bytes, std::memory_order_relaxed);
+}
+
 void Instance::CreateAllocator() {
+    static const VmaDeviceMemoryCallbacks memory_callbacks = {
+        .pfnAllocate = NoteDeviceMemoryAllocation,
+    };
     const VmaVulkanFunctions functions = {
         .vkGetInstanceProcAddr = VULKAN_HPP_DEFAULT_DISPATCHER.vkGetInstanceProcAddr,
         .vkGetDeviceProcAddr = VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceProcAddr,
@@ -821,6 +834,7 @@ void Instance::CreateAllocator() {
         .flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT,
         .physicalDevice = physical_device,
         .device = *device,
+        .pDeviceMemoryCallbacks = Gow3Stats::enabled ? &memory_callbacks : nullptr,
         .pVulkanFunctions = &functions,
         .instance = *instance,
         .vulkanApiVersion = TargetVulkanApiVersion,
@@ -1002,6 +1016,30 @@ bool Instance::IsFormatSupported(const vk::Format format,
         return true;
     }
     return (GetFormatFeatureFlags(format) & flags) == flags;
+}
+
+vk::ResultValue<vk::ImageFormatProperties2> Instance::GetImageFormatPropertiesCached(
+    const vk::PhysicalDeviceImageFormatInfo2& info) const {
+    if (info.pNext) {
+        return physical_device.getImageFormatProperties2(info);
+    }
+    const std::array<u32, 5> key{
+        static_cast<u32>(info.format), static_cast<u32>(info.type), static_cast<u32>(info.tiling),
+        static_cast<u32>(static_cast<VkImageUsageFlags>(info.usage)),
+        static_cast<u32>(static_cast<VkImageCreateFlags>(info.flags)),
+    };
+    std::scoped_lock lock{image_format_properties_mutex};
+    if (const auto it = image_format_properties_cache.find(key);
+        it != image_format_properties_cache.end()) {
+        return it->second;
+    }
+    auto queried = physical_device.getImageFormatProperties2(info);
+    if ((queried.result == vk::Result::eSuccess ||
+         queried.result == vk::Result::eErrorFormatNotSupported) &&
+        image_format_properties_cache.size() < 256) {
+        image_format_properties_cache.emplace(key, queried);
+    }
+    return queried;
 }
 
 vk::Format Instance::GetSupportedFormat(const vk::Format format,
