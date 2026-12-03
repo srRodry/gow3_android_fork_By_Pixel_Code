@@ -248,4 +248,10 @@
     <string name="param_expand_video_arena">Expand video arena</string>
     <string name="param_desc_expand_video_arena">Increases the game video arena independently of resolution. OFF keeps the original arena and may cause texture errors or crashes, especially at higher resolutions. Requires restart.</string>
     <string name="contact_bionic_label">Android/Bionic runtime</string>
+    <string name="edge30_profile_title">Edge 30 Ultra • 30 FPS target</string>
+    <string name="edge30_profile_active">Edge 30 Ultra profile selected</string>
+    <string name="edge30_profile_apply">Apply profile</string>
+    <string name="edge30_profile_details">Sets 480p rendering, native engine timing, a 30 FPS cap, VSync and two queued frames on the next launch. It does not change your driver or saves. Performance and game speed still need to be verified on-device.</string>
+    <string name="frame_stats_label">Frame-time diagnostics</string>
+    <string name="frame_stats_desc">Writes guest frame timing and stalls to the game log after relaunch. Enable only for short tests; it adds overhead.</string>
 </resources>

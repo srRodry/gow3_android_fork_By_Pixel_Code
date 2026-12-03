@@ -211,4 +211,10 @@
     <string name="param_expand_video_arena">Aumentar arena de vídeo</string>
     <string name="param_desc_expand_video_arena">Aumenta a arena de vídeo do jogo independentemente da resolução. Desativado mantém a arena original e pode causar erros de textura ou falhas, especialmente em resoluções maiores. Requer reiniciar.</string>
     <string name="contact_bionic_label">Runtime Android/Bionic</string>
+    <string name="edge30_profile_title">Edge 30 Ultra • Meta de 30 FPS</string>
+    <string name="edge30_profile_active">Perfil Edge 30 Ultra selecionado</string>
+    <string name="edge30_profile_apply">Aplicar perfil</string>
+    <string name="edge30_profile_details">No próximo início: renderização em 480p, ritmo nativo do motor, limite de 30 FPS, VSync e dois quadros na fila. Não altera o driver nem os saves. O desempenho e a velocidade do jogo ainda precisam ser verificados no aparelho.</string>
+    <string name="frame_stats_label">Diagnóstico de quadros</string>
+    <string name="frame_stats_desc">Registra tempos de quadro e travadas no log após reiniciar o jogo. Ative apenas em testes curtos, pois adiciona sobrecarga.</string>
 </resources>

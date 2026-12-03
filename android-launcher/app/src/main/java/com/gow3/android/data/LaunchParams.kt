@@ -131,6 +131,12 @@ internal object LaunchParams {
             descriptionRes = R.string.param_desc_vsync,
         ),
         LaunchParam(
+            key = "frame_stats", labelRes = R.string.frame_stats_label, groupRes = R.string.param_group_performance,
+            options = listOf(LaunchOption("0", R.string.param_option_off),
+                LaunchOption("1", R.string.param_option_on)), defaultValue = "0",
+            descriptionRes = R.string.frame_stats_desc,
+        ),
+        LaunchParam(
             key = "frames_queued", labelRes = R.string.param_frames_queued, groupRes = R.string.param_group_performance,
             options = listOf(
                 LaunchOption("1", R.string.param_option_frames_1),

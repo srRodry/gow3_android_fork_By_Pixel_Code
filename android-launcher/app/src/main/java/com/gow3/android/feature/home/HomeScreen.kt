@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -37,6 +39,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gow3.android.R
 import com.gow3.android.data.Gow3Ini
+import com.gow3.android.data.Edge30Profile
 import com.gow3.android.feature.about.LanguageSetting
 import com.gow3.android.ui.components.LauncherColors
 import com.gow3.android.ui.components.ScreenColumn
@@ -57,6 +60,7 @@ internal fun HomeScreen(
     val context = LocalContext.current
     val isBionic = context.packageName == "com.gow3.android.bionic"
     var iniValues by remember { mutableStateOf(loadIni(context)) }
+    var confirmEdge30Profile by remember { mutableStateOf(false) }
     var gameDir by remember(pkgGeneration) { mutableStateOf(currentGameDir(context)) }
     var updateDir by remember(pkgGeneration) { mutableStateOf(currentUpdateDir(context)) }
 
@@ -66,18 +70,40 @@ internal fun HomeScreen(
             if (event == Lifecycle.Event.ON_RESUME) {
                 gameDir = currentGameDir(context)
                 updateDir = currentUpdateDir(context)
+                iniValues = loadIni(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    fun save(key: String, value: String) {
-        if (Gow3Ini.write(gow3IniFile(context), mapOf(key to value))) {
-            iniValues = iniValues + (key to value)
-        } else {
-            Toast.makeText(context, context.getString(R.string.settings_save_failed), Toast.LENGTH_SHORT).show()
+    fun saveAll(updates: Map<String, String>): Boolean {
+        if (Gow3Ini.write(gow3IniFile(context), updates)) {
+            iniValues = loadIni(context)
+            return true
         }
+        Toast.makeText(context, context.getString(R.string.settings_save_failed), Toast.LENGTH_SHORT).show()
+        return false
+    }
+
+    fun save(key: String, value: String) { saveAll(mapOf(key to value)) }
+
+    if (confirmEdge30Profile) {
+        AlertDialog(
+            onDismissRequest = { confirmEdge30Profile = false },
+            title = { Text(stringResource(R.string.edge30_profile_title)) },
+            text = { Text(stringResource(R.string.edge30_profile_details)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (saveAll(Edge30Profile.settings)) confirmEdge30Profile = false
+                }) { Text(stringResource(R.string.edge30_profile_apply)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmEdge30Profile = false }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
     }
 
     ScreenColumn(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -88,6 +114,12 @@ internal fun HomeScreen(
         Spacer(Modifier.height(28.dp))
         LaunchButton(onStartGame)
         Spacer(Modifier.height(20.dp))
+        if (isBionic) {
+            PkgAction(
+                stringResource(if (Edge30Profile.matches(iniValues)) R.string.edge30_profile_active else R.string.edge30_profile_title),
+                { confirmEdge30Profile = true }, true, Modifier.fillMaxWidth(),
+            )
+        }
         LaunchParameters(gameDir, updateDir, iniValues, ::save, onChooseGameFolder, onChooseUpdateFolder)
         GpuDriverCard()
         Spacer(Modifier.height(12.dp))

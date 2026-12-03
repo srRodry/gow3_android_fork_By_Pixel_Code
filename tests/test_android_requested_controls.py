@@ -22,6 +22,15 @@ int main(void) {
  gow3_display_size(2400,1080,1280,720,1,&w,&h); assert(w==2400 && h==1080);
  gow3_display_size(1080,1080,1280,720,0,&w,&h); assert(w==1080 && h==607);
  gow3_display_size(1080,1080,1280,720,1,&w,&h); assert(w==1080 && h==1080);
+ Gow3SurfaceGeometry g = {0};
+ assert(gow3_surface_geometry_changed(&g, 2400,1080,1280,720,0));
+ g = (Gow3SurfaceGeometry){.valid=1,.window_w=2400,.window_h=1080,.buffer_w=1280,.buffer_h=720};
+ assert(!gow3_surface_geometry_changed(&g, 2400,1080,1280,720,0));
+ assert(gow3_surface_geometry_changed(&g, 2400,1080,854,480,0));
+ assert(gow3_surface_geometry_changed(&g, 1080,2400,1280,720,0));
+ assert(gow3_surface_geometry_changed(&g, 2400,1080,1280,720,1));
+ g = (Gow3SurfaceGeometry){0}; /* SurfaceView recreated */
+ assert(gow3_surface_geometry_changed(&g, 2400,1080,1280,720,0));
 }''')
             subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-I'+str(ROOT),str(source),'-o',str(work/'check')],check=True)
             subprocess.run([str(work/'check')],check=True)

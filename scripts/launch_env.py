@@ -64,6 +64,9 @@ def derive(game, config, state_path, env):
         ini = graphics_options.read_ini(config)
     updates = dict(graphics_options.environment(graphics))
     if android_port:
+        # Opt-in only. Do not export "0": some profiling sites test for presence.
+        if ini.get('frame_stats') == '1' and 'GOW3_FRAME_STATS' not in env:
+            updates['GOW3_FRAME_STATS'] = '1'
         # Off in the guest Vulkan core, not merely hidden from the Android UI.
         updates['GOW3_UPSCALER'] = 'none'
         updates['GOW3_FSR1'] = '0'

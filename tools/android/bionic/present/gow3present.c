@@ -130,6 +130,7 @@ static struct {
     /* Display. */
     ANativeWindow* window;
     ASurfaceControl* sc;
+    Gow3SurfaceGeometry geometry;
     int last_set; /* buffer index of the newest transaction, -1 none */
     /* FIFO mode (the connection's HELLO flags): frames wait in queue[] while a transaction is
      * outstanding. inflight is the id (txn_seq) of the newest transaction not yet completed, 0 none;
@@ -203,6 +204,7 @@ static void drop_surface_control(void) {
 
 static void make_surface_control(void) {
     if (!api.ok || !S.window || S.sc) return;
+    S.geometry = (Gow3SurfaceGeometry){0};
     S.sc = api.create_from_window(S.window, "gow3present");
     if (!S.sc) LOGE("ASurfaceControl_createFromWindow failed");
     else LOGI("surface control created");
@@ -269,10 +271,6 @@ static void show_frame(uint32_t generation, uint32_t index, uint64_t frame, uint
                        int acquire_fd) {
     int w = ANativeWindow_getWidth(S.window), h = ANativeWindow_getHeight(S.window);
     if (w <= 0 || h <= 0) { w = (int)width; h = (int)height; }
-    int dw, dh;
-    gow3_display_size(w, h, width, height, S.fullscreen, &dw, &dh);
-    ARect src = {0, 0, (int32_t)width, (int32_t)height};
-    ARect dst = {(w - dw) / 2, (h - dh) / 2, (w - dw) / 2 + dw, (h - dh) / 2 + dh};
     DoneCtx* ctx = malloc(sizeof *ctx);
     if (!ctx) { send_release(generation, index, frame, acquire_fd); return; }
     ctx->session = S.session;
@@ -291,14 +289,30 @@ static void show_frame(uint32_t generation, uint32_t index, uint64_t frame, uint
         }
     }
     ASurfaceTransaction* t = api.txn_create();
+    if (!t) {
+        free(commit);
+        free(ctx);
+        send_release(generation, index, frame, acquire_fd);
+        return;
+    }
     api.set_buffer(t, S.sc, S.bufs[index], acquire_fd); /* takes the fd */
-    api.set_geometry(t, S.sc, &src, &dst, 0);
-    api.set_transparency(t, S.sc, ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE);
-    api.set_visibility(t, S.sc, ASURFACE_TRANSACTION_VISIBILITY_SHOW);
+    if (gow3_surface_geometry_changed(&S.geometry, w, h, width, height, S.fullscreen)) {
+        int dw, dh;
+        gow3_display_size(w, h, width, height, S.fullscreen, &dw, &dh);
+        ARect src = {0, 0, (int32_t)width, (int32_t)height};
+        ARect dst = {(w - dw) / 2, (h - dh) / 2, (w - dw) / 2 + dw, (h - dh) / 2 + dh};
+        api.set_geometry(t, S.sc, &src, &dst, 0);
+    }
+    if (!S.geometry.valid) {
+        api.set_transparency(t, S.sc, ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE);
+        api.set_visibility(t, S.sc, ASURFACE_TRANSACTION_VISIBILITY_SHOW);
+    }
     api.set_on_complete(t, ctx, on_complete);
     if (commit) api.set_on_commit(t, commit, on_commit);
     api.txn_apply(t);
     api.txn_delete(t);
+    S.geometry = (Gow3SurfaceGeometry){.valid = 1, .window_w = w, .window_h = h,
+                                       .fullscreen = S.fullscreen, .buffer_w = width, .buffer_h = height};
     S.last_set = (int)index;
     if (S.fifo) S.inflight = ctx->seq;
 }
