@@ -22,6 +22,14 @@ int main(void) {
  gow3_display_size(2400,1080,1280,720,1,&w,&h); assert(w==2400 && h==1080);
  gow3_display_size(1080,1080,1280,720,0,&w,&h); assert(w==1080 && h==607);
  gow3_display_size(1080,1080,1280,720,1,&w,&h); assert(w==1080 && h==1080);
+ Gow3PresentGeometry cached = {0}, frame = {2400, 1080, 1280, 720, 0, 1};
+ assert(!gow3_geometry_matches(&cached, &frame));
+ cached = frame;
+ assert(gow3_geometry_matches(&cached, &frame));
+ frame.fullscreen = 1; assert(!gow3_geometry_matches(&cached, &frame));
+ frame = cached; frame.window_width = 1080; assert(!gow3_geometry_matches(&cached, &frame));
+ frame = cached; frame.buffer_height = 900; assert(!gow3_geometry_matches(&cached, &frame));
+ frame = cached; cached.valid = 0; assert(!gow3_geometry_matches(&cached, &frame));
 }''')
             subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-I'+str(ROOT),str(source),'-o',str(work/'check')],check=True)
             subprocess.run([str(work/'check')],check=True)

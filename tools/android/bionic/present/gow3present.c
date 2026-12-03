@@ -130,6 +130,7 @@ static struct {
     /* Display. */
     ANativeWindow* window;
     ASurfaceControl* sc;
+    Gow3PresentGeometry geometry;
     int last_set; /* buffer index of the newest transaction, -1 none */
     /* FIFO mode (the connection's HELLO flags): frames wait in queue[] while a transaction is
      * outstanding. inflight is the id (txn_seq) of the newest transaction not yet completed, 0 none;
@@ -203,6 +204,7 @@ static void drop_surface_control(void) {
 
 static void make_surface_control(void) {
     if (!api.ok || !S.window || S.sc) return;
+    S.geometry.valid = 0;
     S.sc = api.create_from_window(S.window, "gow3present");
     if (!S.sc) LOGE("ASurfaceControl_createFromWindow failed");
     else LOGI("surface control created");
@@ -231,9 +233,11 @@ static void on_complete(void* ctx_, ASurfaceTransactionStats* stats) {
     int fence = -1;
     ASurfaceControl** controls = NULL;
     size_t n = 0;
-    api.get_controls(stats, &controls, &n);
-    if (n > 0) fence = api.prev_release_fence(stats, controls[0]);
-    if (controls) api.release_controls(controls);
+    if (ctx->index != ~0u) {
+        api.get_controls(stats, &controls, &n);
+        if (n > 0) fence = api.prev_release_fence(stats, controls[0]);
+        if (controls) api.release_controls(controls);
+    }
     pthread_mutex_lock(&S.lock);
     if (ctx->index != ~0u && ctx->session == S.session && S.conn_fd >= 0) {
         send_release(ctx->generation, ctx->index, ctx->frame, fence);
@@ -267,14 +271,14 @@ static void on_commit(void* ctx_, ASurfaceTransactionStats* stats) {
  * the acquire fence (taken). Needs S.sc and the API; the frame's buffer is checked by the callers. */
 static void show_frame(uint32_t generation, uint32_t index, uint64_t frame, uint32_t width, uint32_t height,
                        int acquire_fd) {
-    int w = ANativeWindow_getWidth(S.window), h = ANativeWindow_getHeight(S.window);
-    if (w <= 0 || h <= 0) { w = (int)width; h = (int)height; }
-    int dw, dh;
-    gow3_display_size(w, h, width, height, S.fullscreen, &dw, &dh);
-    ARect src = {0, 0, (int32_t)width, (int32_t)height};
-    ARect dst = {(w - dw) / 2, (h - dh) / 2, (w - dw) / 2 + dw, (h - dh) / 2 + dh};
     DoneCtx* ctx = malloc(sizeof *ctx);
     if (!ctx) { send_release(generation, index, frame, acquire_fd); return; }
+    ASurfaceTransaction* t = api.txn_create();
+    if (!t) {
+        free(ctx);
+        send_release(generation, index, frame, acquire_fd);
+        return;
+    }
     ctx->session = S.session;
     ctx->generation = S.generation;
     ctx->index = S.last_set >= 0 ? (uint32_t)S.last_set : ~0u; /* replaced by this transaction */
@@ -290,17 +294,28 @@ static void show_frame(uint32_t generation, uint32_t index, uint64_t frame, uint
             ctx->gates = 1; /* no commit callback: the complete one gates (API 29/30, or no memory) */
         }
     }
-    ASurfaceTransaction* t = api.txn_create();
+    int w = ANativeWindow_getWidth(S.window), h = ANativeWindow_getHeight(S.window);
+    if (w <= 0 || h <= 0) { w = (int)width; h = (int)height; }
+    const Gow3PresentGeometry geometry = {w, h, width, height, S.fullscreen, 1};
     api.set_buffer(t, S.sc, S.bufs[index], acquire_fd); /* takes the fd */
-    api.set_geometry(t, S.sc, &src, &dst, 0);
-    api.set_transparency(t, S.sc, ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE);
-    api.set_visibility(t, S.sc, ASURFACE_TRANSACTION_VISIBILITY_SHOW);
+    if (!gow3_geometry_matches(&S.geometry, &geometry)) {
+        int dw, dh;
+        gow3_display_size(w, h, width, height, S.fullscreen, &dw, &dh);
+        ARect src = {0, 0, (int32_t)width, (int32_t)height};
+        ARect dst = {(w - dw) / 2, (h - dh) / 2, (w - dw) / 2 + dw, (h - dh) / 2 + dh};
+        api.set_geometry(t, S.sc, &src, &dst, 0);
+    }
+    if (!S.geometry.valid) {
+        api.set_transparency(t, S.sc, ASURFACE_TRANSACTION_TRANSPARENCY_OPAQUE);
+        api.set_visibility(t, S.sc, ASURFACE_TRANSACTION_VISIBILITY_SHOW);
+    }
     api.set_on_complete(t, ctx, on_complete);
     if (commit) api.set_on_commit(t, commit, on_commit);
+    if (S.fifo) S.inflight = ctx->seq;
     api.txn_apply(t);
     api.txn_delete(t);
+    S.geometry = geometry;
     S.last_set = (int)index;
-    if (S.fifo) S.inflight = ctx->seq;
 }
 
 /* FIFO: applies the oldest queued frame when no transaction is outstanding. Called from the receive
