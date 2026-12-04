@@ -837,8 +837,9 @@ void Instance::CreateAllocator() {
     if (driver_id == vk::DriverId::eMesaTurnip || driver_id == vk::DriverId::eQualcommProprietary) {
         if (EmulatorSettingsImpl::Flag("GOW3_PIXEL_VMA_128", false)) {
             block_preference = 128ull << 20;
-            std::printf("Pixel Vulkan: preferred_heap_block_mib=128\n");
         }
+        std::printf("Pixel Vulkan: preferred_heap_block_mib=%llu (0=driver default)\n",
+                    static_cast<unsigned long long>(block_preference >> 20));
     }
 #endif
     const VmaAllocatorCreateInfo allocator_info = {
@@ -985,32 +986,19 @@ void Instance::CollectToolingInfo() const {
     }
 }
 
-u64 Instance::GetDeviceMemoryUsage() const {
+Instance::DeviceMemorySnapshot Instance::GetDeviceMemorySnapshot() const {
     vk::PhysicalDeviceMemoryBudgetPropertiesEXT memory_budget_props{};
     vk::PhysicalDeviceMemoryProperties2 props = {
         .pNext = &memory_budget_props,
     };
     physical_device.getMemoryProperties2(&props);
 
-    u64 total_usage = 0;
+    DeviceMemorySnapshot snapshot{};
     for (const size_t heap : valid_heaps) {
-        total_usage += memory_budget_props.heapUsage[heap];
+        snapshot.usage += memory_budget_props.heapUsage[heap];
+        snapshot.budget += memory_budget_props.heapBudget[heap];
     }
-    return total_usage;
-}
-
-u64 Instance::GetDeviceMemoryBudgetNow() const {
-    vk::PhysicalDeviceMemoryBudgetPropertiesEXT memory_budget_props{};
-    vk::PhysicalDeviceMemoryProperties2 props = {
-        .pNext = &memory_budget_props,
-    };
-    physical_device.getMemoryProperties2(&props);
-
-    u64 total_budget = 0;
-    for (const size_t heap : valid_heaps) {
-        total_budget += memory_budget_props.heapBudget[heap];
-    }
-    return total_budget;
+    return snapshot;
 }
 
 vk::FormatFeatureFlags2 Instance::GetFormatFeatureFlags(vk::Format format) const {

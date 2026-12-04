@@ -1,6 +1,6 @@
 # God of War III — Pixel Code · Bionic
 
-**Version: 3.0.0 Pixel Preview 3 · ARM64 AOT**
+**Version: 3.0.0 Pixel Preview 4 · ARM64 AOT**
 
 [Português (Brasil)](README.md) | **English**
 
@@ -27,7 +27,7 @@ The project is dedicated to **God of War III Remastered**.
 - **Portuguese game language selection** based on the edition and languages available in the installed files.
 - **Save management and log export.**
 
-The current version uses **direct rendering, without FSR or LSFG**.
+The default is **direct rendering**. Optional Bloodframe frame generation requires your own compatible Lossless.dll and is measured separately from real game FPS.
 
 ## Requirements
 

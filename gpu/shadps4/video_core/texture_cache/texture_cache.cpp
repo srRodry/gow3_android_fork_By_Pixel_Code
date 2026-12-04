@@ -89,7 +89,13 @@ void TextureCache::WatchReadback(VAddr address, u64 size) {
 }
 
 void TextureCache::RetireReadbacks() {
-    pending_readbacks.Retire([this](u64 tick) { return scheduler.IsFree(tick); },
+    // Refresh the Vulkan timeline at most once per drain. Retire only copies
+    // with proven completed ticks and preserve the queue's commit order.
+    auto* timeline = scheduler.GetWorkSemaphore();
+    pending_readbacks.RetireCompleted(timeline->KnownGpuTick(), [timeline] {
+        timeline->Refresh();
+        return timeline->KnownGpuTick();
+    },
         [this](auto& entry) {
             if (entry.valid) {
                 entry.payload.Invalidate();
@@ -111,8 +117,8 @@ bool TextureCache::ResolveReadbacks(VAddr address, u64 size, bool assume_locks,
     const bool exact = ExactReadbackWaits() &&
         (source == ReadbackSource::ImageRefresh || source == ReadbackSource::BufferForImage ||
          source == ReadbackSource::ImageFree);
-    {
-        std::scoped_lock lock{readback_mutex};
+    const auto required_tick = [this, address, size, source, exact] {
+        // Called with readback_mutex held.
         // Stale mode, byte rule: God of War III writes every frame to the page that holds a
         // 1x1 exposure copy, but not to its bytes. That write need not wait for the GPU: the
         // copy only stops protecting its page and is still published when the GPU is done.
@@ -120,11 +126,10 @@ bool TextureCache::ResolveReadbacks(VAddr address, u64 size, bool assume_locks,
             readbacks_released += pending_readbacks.ReleaseOutside(address, size, 64_KB,
                 [this](auto& entry) { WatchReadback<false>(entry.address, entry.size); });
         }
-        if (!pending_readbacks.RequiredTick(address, size, exact)) return false;
-    }
-    const auto resolve = [this, address, size, source, exact] {
+        return pending_readbacks.RequiredTick(address, size, exact);
+    };
+    const auto resolve_locked = [this, address, size, source](u64 tick) {
         const bool diag = Vulkan::WaitDiagnostics::Enabled();
-        std::scoped_lock lock{readback_mutex};
         bool waited = false;
         u64 wait_ns = 0;
         if (diag && (source == ReadbackSource::CpuRead || source == ReadbackSource::CpuWrite)) {
@@ -136,7 +141,7 @@ bool TextureCache::ResolveReadbacks(VAddr address, u64 size, bool assume_locks,
             }
         }
         Gow3Stats::Timer readback_timer{Gow3Stats::t_readback_wait};
-        if (const u64 tick = pending_readbacks.RequiredTick(address, size, exact)) {
+        if (tick != 0) {
             ++readbacks_waited;
             waited = !scheduler.IsFree(tick);
             const auto start = diag ? std::chrono::steady_clock::now()
@@ -150,8 +155,22 @@ bool TextureCache::ResolveReadbacks(VAddr address, u64 size, bool assume_locks,
         }
         if (diag) readback_sources.Record(source, waited, wait_ns, size);
     };
-    if (assume_locks) resolve();
-    else liverpool->SendCommand<true>(resolve);
+    {
+        std::scoped_lock lock{readback_mutex};
+        const u64 tick = required_tick();
+        if (!tick) return false;
+        // The GPU-thread path needs neither a second lock nor another scan.
+        if (assume_locks) {
+            resolve_locked(tick);
+            return true;
+        }
+    }
+    // The guest CPU must release the queue mutex before asking the GPU
+    // thread to service the access. Recheck because the queue can change.
+    liverpool->SendCommand<true>([this, address, size, exact, resolve_locked] {
+        std::scoped_lock lock{readback_mutex};
+        resolve_locked(pending_readbacks.RequiredTick(address, size, exact));
+    });
     return true;
 }
 
@@ -1718,7 +1737,8 @@ void TextureCache::GarbageCollectImages() {
         return profile && std::strcmp(profile, "1") == 0;
     }();
     if (instance.CanReportMemoryUsage()) {
-        total_used_memory = instance.GetDeviceMemoryUsage();
+        const auto memory = instance.GetDeviceMemorySnapshot();
+        total_used_memory = memory.usage;
         // gow3: on integrated GPUs (Steam Deck) the usage covers system-memory heaps holding
         // much more than images (buffers backing guest memory), and the startup budget left
         // ~1 GB after its 8 GB system reserve: usage stayed above the critical mark, so the
@@ -1730,7 +1750,7 @@ void TextureCache::GarbageCollectImages() {
             return env ? std::strtoull(env, nullptr, 10) << 20 : 0;
         }();
         if (instance.IsIntegrated() || forced_budget || low_memory) {
-            u64 budget = forced_budget ? forced_budget : instance.GetDeviceMemoryBudgetNow();
+            u64 budget = forced_budget ? forced_budget : memory.budget;
             constexpr u64 low_memory_headroom = 384_MB;
             if (low_memory && !forced_budget && budget > low_memory_headroom + 512_MB) {
                 budget -= low_memory_headroom;
@@ -1768,8 +1788,6 @@ void TextureCache::GarbageCollectImages() {
             return false;
         }
         --num_deletions;
-        ResolveReadbacks(image.info.guest_address, image.info.guest_size, true,
-                         ReadbackSource::CacheCleanup);
         const bool download = image.SafeToDownload();
         const bool tiled = image.info.IsTiled();
         if (tiled && download) {
@@ -1779,6 +1797,9 @@ void TextureCache::GarbageCollectImages() {
         if (download && !pressured) {
             return false;
         }
+        // Do not block the GPU queue for an image we decided not to evict.
+        ResolveReadbacks(image.info.guest_address, image.info.guest_size, true,
+                         ReadbackSource::CacheCleanup);
         if (download) {
             // gow3: synchronously, while the image still protects its pages. A deferred
             // write-back landed after FreeImage had unprotected them, over whatever the game

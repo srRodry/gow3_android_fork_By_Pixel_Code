@@ -28,11 +28,12 @@ public:
     /// `exact`: only copies sharing bytes with the range, not just a page (spartanport: for consumers
     /// that read or drop exactly those bytes, e.g. an image upload).
     std::uint64_t RequiredTick(std::uint64_t address, std::uint64_t size, bool exact = false) const {
-        std::uint64_t tick = 0;
-        for (const auto& entry : entries) {
-            if (entry.valid && entry.watched && Overlaps(entry, address, size, exact)) tick = entry.tick;
+        for (auto entry = entries.rbegin(); entry != entries.rend(); ++entry) {
+            if (entry->valid && entry->watched && Overlaps(*entry, address, size, exact)) {
+                return entry->tick;
+            }
         }
-        return tick;
+        return 0;
     }
     template <typename Callback>
     void Cancel(std::uint64_t address, std::uint64_t size, Callback&& cancel, bool exact = false) {
@@ -68,6 +69,17 @@ public:
             bytes -= entries.front().size;
             entries.pop_front();
         }
+    }
+    template <typename Refresh, typename Complete>
+    void RetireCompleted(std::uint64_t known, Refresh&& refresh, Complete&& complete) {
+        bool refreshed = false;
+        Retire([&](std::uint64_t tick) {
+            if (tick > known && !refreshed) {
+                known = refresh();
+                refreshed = true;
+            }
+            return tick <= known;
+        }, std::forward<Complete>(complete));
     }
     std::uint64_t Bytes() const { return bytes; }
 

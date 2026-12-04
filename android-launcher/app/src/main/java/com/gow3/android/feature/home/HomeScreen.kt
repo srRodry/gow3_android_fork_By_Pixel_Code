@@ -138,7 +138,10 @@ internal fun HomeScreen(
                 HomeAction(stringResource(R.string.pixel_edge30_profile),
                     iconRes = R.drawable.ic_tune, enabled = !aotBusy && !pkgInstallBusy) {
                     val config = gow3IniFile(context)
-                    val updates = edgeProfileSettings + ("pixel_edge30" to UUID.randomUUID().toString())
+                    val blockPreference = if ("pixel_vma_128" in iniValues) emptyMap()
+                        else mapOf("pixel_vma_128" to "1")
+                    val updates = edgeProfileSettings + blockPreference +
+                        ("pixel_edge30" to UUID.randomUUID().toString())
                     val written = Gow3Ini.write(config, updates)
                     val saved = Gow3Ini.read(config)
                     iniValues = loadIni(context)

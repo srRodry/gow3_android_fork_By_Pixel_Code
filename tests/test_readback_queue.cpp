@@ -59,6 +59,23 @@ int main() {
     });
     assert(watched == 2 && published_released == 1);
 
+    // A drain queries the driver's timeline at most once, even when the first
+    // refresh completes more than one copy. Entries after it stay pending.
+    queue.Push(0x40000, 8, 11, 9);
+    queue.Push(0x40000, 8, 12, 10);
+    queue.Push(0x40000, 8, 13, 11);
+    assert(queue.RequiredTick(0x40000, 8, true) == 13);
+    unsigned refreshes = 0;
+    published.clear();
+    queue.RetireCompleted(10, [&] { ++refreshes; return 12; }, complete);
+    assert(refreshes == 1 && (published == std::vector<int>{9, 10}));
+    assert(queue.Bytes() == 8);
+    queue.RetireCompleted(13, [&] { ++refreshes; return 13; }, complete);
+    assert(refreshes == 1 && (published == std::vector<int>{9, 10, 11}));
+    assert(queue.Bytes() == 0);
+    queue.RetireCompleted(13, [&] { ++refreshes; return 13; }, complete);
+    assert(refreshes == 1);
+
     // Exact overlap: an image upload or free next to a pending copy, on a shared page but not
     // its bytes, neither waits for nor cancels it.
     queue.Push(0x30000c00, 256, 11, 8);         // 8x8 image at the end of a page
