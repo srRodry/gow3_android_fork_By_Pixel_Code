@@ -1,5 +1,53 @@
 # Changelog
 
+## 3.0.1-beta-lean — Beta Lean (GPU)
+
+Beta experimental focada em reduzir o custo de GPU por frame no Android.
+Baseline medida no aparelho: FPS médio **26,6**; GPU **37,27 ms/frame**
+(58% das amostras acima do orçamento de 33,3 ms); **446 stalls**
+(mediana 50,0 ms; p95 85,0 ms). Detalhes em `docs/BETA_LEAN_0.1.md`.
+
+### O que muda
+
+- **Perfil Beta Lean** (`tools/android/config/gow3-lean-beta.ini`, opt-in):
+  render interno 640×360 com saída 720p (FSR 3 Performance como valor-alvo,
+  `preset=3`), `frames_queued=1`, sombras dinâmicas desligadas
+  (`disable_dynamic_shadows=1`). O perfil default (`gow3-default.ini`)
+  está inalterado.
+- **Cache de pipelines preservado**: quando o perfil do driver muda, o
+  cache incompatível é renomeado para
+  `<serial>.incompatible-<hash-do-perfil>` em vez de apagado
+  (`gpu/shadps4/video_core/cache_storage.h/.cpp`,
+  `renderer_vulkan/vk_pipeline_serialization.cpp`); `Clear()` só como
+  fallback. Na baseline, a troca de driver apagou 4.085 arquivos.
+- **Nenhuma remoção de código morto** nesta beta: a varredura não encontrou
+  código morto comprovado e removível por deleção pura (0 arquivos).
+
+### Não muda (políticas congeladas)
+
+- Patch do jogo **720p** e **MSAA off**: inalterados.
+- Política de **30 FPS** (engine 60, `videoout_limit` 30): inalterada.
+- `versionName`/`versionCode` do app (`2.1.6-daedalus.4` / `2010604`):
+  inalterados — o APK beta se distingue pela tag `v3.0.1-beta-lean` e
+  pelo commit, não pela versão exibida no app.
+
+### Riscos conhecidos
+
+- Beta experimental: pode haver regressão de FPS, stalls piores, artefatos
+  gráficos ou crashes. Ver `docs/BETA_LEAN_0.1.md` (como voltar ao default
+  em 1 passo).
+- O APK é o build de desenvolvimento da CI (`android-dev-apk`, assinado com
+  chave local de desenvolvimento), não o release assinado com a chave oficial.
+- Artefato de CI com retenção de 14 dias: arquivar o APK + `.sha256` após o
+  download.
+
+### Como testar
+
+Ver `docs/BETA_LEAN_0.1.md` (plano de teste A/B). Critério de sucesso:
+GPU média **< 33,3 ms/frame** (ou queda ≥ 3 ms vs baseline de 37,27 ms)
+**e** stalls em nº/p95 menores, sem crash e sem artefato grave, no mesmo
+trecho e mesma duração da baseline.
+
 Linux support on top of the upstream Windows-focused port. See `docs/LINUX.md` for the details
 and the commits for the exact changes.
 

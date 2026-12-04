@@ -1,6 +1,6 @@
 # God of War III — Daedalus Fork · Bionic
 
-**Version: 3.0.0 - Bionic**
+**Version: 3.0.1-beta-lean - Bionic**
 
 [Source for version 3.0.0](https://github.com/erickmendes22/gow3_android_daedalus_fork/tree/ab63209f53442e7e7f025fd09d06198e0c46e102)
 
