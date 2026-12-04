@@ -9,3 +9,9 @@ O perfil Edge 30 Ultra aplica 720p de renderização, saída em 720p, alvo de 30
 - A série FEX 2.1.6 fica na branch `research/edge30-30fps`, com o pacote `com.gow3.android.bionic`. A prévia ARM64 usa `com.gow3.android.bionic.ub2`, portanto pode coexistir com ela. Se a 3.0 oficial já estiver instalada, usa o mesmo pacote mas uma assinatura diferente; não desinstale nem apague dados sem exportar os saves.
 - Ao iniciar, a 3.0 vai compilar o jogo para ARM64 localmente. Aguarde essa etapa e valide o log AOT antes de medir; não inclua a primeira compilação no benchmark.
 - No mesmo save, mantenha Turnip e sombras, aplique o perfil Edge, aqueça o aparelho e repita a transição do Cérbero e o trecho lento. Use o diagnóstico para comparar p99, quadros acima de 34 ms e picos de alocação. A referência FEX em 720p foi 25,7 FPS de média, mínimo por janela de 13,5 e pior intervalo de 566,5 ms; não representa esta build.
+
+## Preview 2: confirmação do perfil e fechamento 23
+
+A tela inicial distingue preferências salvas de uma execução que confirmou o patch interno de 720p e o limitador de 30 FPS. A confirmação só aparece após o log desta seleção registrar os dois; não significa que a taxa medida foi de 30 FPS. O registro da Preview 1 confirmou esses ajustes, mas o GPU parser encerrou o jogo ao encontrar um pacote PM4 tipo 0 na saída da abertura. O log não comprova a origem do pacote.
+
+No Snapdragon, sob o perfil Edge e com o patch e limitador validados, a fila mantém uma cópia própria dos comandos principais até terminar de consumi-los. Isso protege contra alterações na memória original durante a leitura. Se o erro reaparecer, a build registra profundidade, posição, tamanho restante e presença da cópia; o comando não é ignorado. Não foi alterado o caminho da GPU Mali. Confirmar no aparelho a passagem pela mesma transição antes de medir FPS em gameplay.

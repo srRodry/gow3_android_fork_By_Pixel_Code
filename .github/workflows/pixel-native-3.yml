@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 100
     env:
       GOW3_JOBS: '3'
-      APK: God-of-War-III-Pixel-Code-3.0.0-preview.1-arm64.apk
+      APK: God-of-War-III-Pixel-Code-3.0.0-preview.2-arm64.apk
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,13 +31,15 @@ jobs:
           packages: 'platforms;android-37.0 build-tools;36.0.0 ndk;29.0.14206865'
       - name: Validate the native launch path, FPS controls and scheduler
         run: |
-          for pattern in test_gow3_dual_release test_gow3_release_ui test_gow3_fps_policy test_ub2_aot_local test_ub2_aot_launcher_gate test_ub2_native_only test_ub2_regional_patches test_android_round3_gpu; do
+          for pattern in test_gow3_dual_release test_gow3_release_ui test_gow3_fps_policy test_ub2_aot_local test_ub2_aot_launcher_gate test_ub2_native_only test_ub2_regional_patches test_android_round3_gpu test_pixel_edge30_hotfix; do
             python3 -m unittest discover -s tests -p "$pattern.py" || exit
           done
           cc -std=c11 -Wall -Wextra -Werror -Itools/android/bionic/present tests/test_gow3_present_pacing.c -o /tmp/gow3-present-pacing
           /tmp/gow3-present-pacing
           javac -d /tmp/gow3-fps android-launcher/app/src/main/java/ro/cobrabm/fexdroid/FpsSelection.java tests/FpsSelectionTest.java
           java -cp /tmp/gow3-fps FpsSelectionTest
+          javac -d /tmp/gow3-edge android-launcher/app/src/main/java/ro/cobrabm/fexdroid/EdgeProfileStatus.java tests/EdgeProfileStatusTest.java
+          java -cp /tmp/gow3-edge ro.cobrabm.fexdroid.EdgeProfileStatusTest
       - name: Fetch the exact official 3.0.0 AOT baseline
         run: |
           mkdir -p out/release-inputs
@@ -68,22 +70,21 @@ jobs:
       - name: Assemble, sign and validate the APK
         run: |
           set -euo pipefail
-          bash android-launcher/gradlew -p android-launcher :app:assembleRelease -Pgow3Bionic=true -Pgow3BionicUboTest=true --no-daemon --max-workers=2
+          bash android-launcher/gradlew -p android-launcher :app:assembleRelease -Pgow3Bionic=true -Pgow3BionicUboTest=true -Pgow3PixelPreview2=true --no-daemon --max-workers=2
           mkdir -p out/pixel-delivery .local-deps/android
           key=.local-deps/android/pixel-native-preview.keystore
-          if [ ! -s "$key" ]; then
-            keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias pixel-native -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Pixel Code GoW III Preview'
-          fi
+          test -s "$key" || { echo 'Original Preview 1 signing key unavailable; refusing incompatible update.'; exit 1; }
           bt="$ANDROID_HOME/build-tools/36.0.0"
           "$bt/zipalign" -P 16 -f 4 android-launcher/app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
           "$bt/apksigner" sign --ks "$key" --ks-key-alias pixel-native --ks-pass pass:android --key-pass pass:android --out "out/pixel-delivery/$APK" "$RUNNER_TEMP/aligned.apk"
-          "$bt/apksigner" verify --verbose "out/pixel-delivery/$APK"
+          "$bt/apksigner" verify --verbose --print-certs "out/pixel-delivery/$APK" | tee "$RUNNER_TEMP/pixel-signing.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 347ab2dc83a7291a28d920cdc937ca6812d0bd8db9964085c004b52cc2228cff' "$RUNNER_TEMP/pixel-signing.txt"
           "$bt/zipalign" -P 16 -c 4 "out/pixel-delivery/$APK"
           python3 tools/android/bionic/validate_apk.py "out/pixel-delivery/$APK" --aapt "$bt/aapt" --dual-release
           (cd out/pixel-delivery && sha256sum "$APK" > "$APK.sha256")
       - uses: actions/upload-artifact@v4
         with:
-          name: GoW3-Pixel-Code-native-3.0.0-preview-arm64
+          name: GoW3-Pixel-Code-native-3.0.0-preview2-arm64
           path: out/pixel-delivery/
           if-no-files-found: error
   publish:
@@ -95,7 +96,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: GoW3-Pixel-Code-native-3.0.0-preview-arm64
+          name: GoW3-Pixel-Code-native-3.0.0-preview2-arm64
           path: delivery
       - name: Publish validated APK as a prerelease
         env:
@@ -103,11 +104,11 @@ jobs:
         run: |
           set -euo pipefail
           (cd delivery && sha256sum -c -- *.sha256)
-          tag=v3.0.0-pixel-preview.1
+          tag=v3.0.0-pixel-preview.2
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $tag already exists; refusing to overwrite a published APK."
             exit 1
           fi
           gh release create "$tag" delivery/*.apk delivery/*.sha256 --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --prerelease --title 'GOW III Pixel Code · 3.0.0 ARM64 Preview 1' \
-            --notes 'Prévia baseada na Daedalus Bionic 3.0.0. Compilação ARM64 local (AOT), sem fallback FEX; perfil opcional Edge 30 Ultra com 720p interno e meta de 30 FPS. Usa pacote separado da série Pixel 2.1.6. Preserve os saves e use o backup do aplicativo ao migrar. A compilação e a assinatura passam pelo CI; desempenho no aparelho pendente. Nenhum arquivo do jogo está incluído.'
+            --target "$GITHUB_SHA" --prerelease --title 'GOW III Pixel Code · 3.0.0 ARM64 Preview 2' \
+            --notes 'Base Daedalus Bionic 3.0.0 ARM64 AOT sem FEX. O perfil Edge 30 Ultra mostra quando está salvo e quando o runtime confirma o patch interno de 720p e o limite de 30 FPS. O renderer Snapdragon protege a fila de comandos nesse perfil com cópias por envio para mitigar o fechamento 23 (PM4); a reprodução em aparelho ainda precisa ser validada. Atualização da Preview 1, preservando pacote e assinatura. Sem arquivos do jogo.'

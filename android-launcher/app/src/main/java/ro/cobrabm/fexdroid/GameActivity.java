@@ -1125,6 +1125,7 @@ public final class GameActivity extends Activity {
                         else if (code==7 && "com.gow3.android.bionic.ub2".equals(getPackageName()))
                             main.post(this::returnToArm64Launcher);
                         else if (code==6) error("ARM64 AOT requires a compatible ARMv8.2 CPU.");
+                        else if (code==23) error(getString(com.gow3.android.R.string.pixel_gpu_command_error));
                         else if (code==5) error("Local ARM64 compilation failed. See logs/android-game.log.");
                         else error("Game stopped ("+code+"). Open the menu to restart.");
                     }

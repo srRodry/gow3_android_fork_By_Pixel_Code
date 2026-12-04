@@ -841,7 +841,14 @@ void ScanDcb(std::span<const u32> dcb, int depth) {
 } // namespace
 
 Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<const u32> ccb,
-                                           u64 seq) {
+                                           u64 seq, std::vector<u32> snapshot) {
+    const bool owns_commands = !snapshot.empty();
+    if (owns_commands) {
+        const auto owned = std::span<const u32>{snapshot};
+        const auto dcb_words = dcb.size();
+        dcb = owned.first(dcb_words);
+        ccb = owned.subspan(dcb_words);
+    }
     FIBER_ENTER(dcb_task_name);
     // Top-level buffers enqueued for the draw preparation workers (nested IBs are not).
     Vulkan::DrawPreparation* draw_prep =
@@ -887,8 +894,12 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
             UNREACHABLE_MSG("Wrong PM4 type {}", type);
             break;
         case 0:
-            UNREACHABLE_MSG("Unimplemented PM4 type 0, base reg: {}, size: {}",
-                            header->type0.base.Value(), header->type0.NumWords());
+            // Do not reinterpret a zero or unsupported packet as a no-op.
+            UNREACHABLE_MSG("Unimplemented PM4 type 0: reg={}, words={}, raw={:#010x}, "
+                            "depth={}, offset_dw={}, remaining_dw={}, snapshot={}",
+                            header->type0.base.Value(), header->type0.NumWords(), dcb.front(),
+                            dcb_depth, (reinterpret_cast<uintptr_t>(dcb.data()) - base_addr) / sizeof(u32),
+                            dcb.size(), owns_commands);
             break;
         case 2:
             // Type-2 packet are used for padding purposes
@@ -1830,50 +1841,24 @@ Liverpool::Task Liverpool::ProcessCompute(std::span<const u32> acb, u32 vqid) {
     FIBER_EXIT;
 }
 
-Liverpool::CmdBuffer Liverpool::CopyCmdBuffers(std::span<const u32> dcb, std::span<const u32> ccb) {
-    auto& queue = mapped_queues[GfxQueueId];
-    ASSERT_MSG(queue.dcb_buffer.capacity() >= queue.dcb_buffer_offset + dcb.size(),
-               "dcb copy buffer out of reserved space");
-    ASSERT_MSG(queue.ccb_buffer.capacity() >= queue.ccb_buffer_offset + ccb.size(),
-               "ccb copy buffer out of reserved space");
-
-    queue.dcb_buffer.resize(
-        std::max(queue.dcb_buffer.size(), queue.dcb_buffer_offset + dcb.size()));
-    queue.ccb_buffer.resize(
-        std::max(queue.ccb_buffer.size(), queue.ccb_buffer_offset + ccb.size()));
-
-    const u32 prev_dcb_buffer_offset = queue.dcb_buffer_offset;
-    const u32 prev_ccb_buffer_offset = queue.ccb_buffer_offset;
-    if (!dcb.empty()) {
-        std::memcpy(queue.dcb_buffer.data() + queue.dcb_buffer_offset, dcb.data(),
-                    dcb.size_bytes());
-        queue.dcb_buffer_offset += dcb.size();
-        dcb = std::span<const u32>{queue.dcb_buffer.begin() + prev_dcb_buffer_offset,
-                                   queue.dcb_buffer.begin() + queue.dcb_buffer_offset};
-    }
-
-    if (!ccb.empty()) {
-        std::memcpy(queue.ccb_buffer.data() + queue.ccb_buffer_offset, ccb.data(),
-                    ccb.size_bytes());
-        queue.ccb_buffer_offset += ccb.size();
-        ccb = std::span<const u32>{queue.ccb_buffer.begin() + prev_ccb_buffer_offset,
-                                   queue.ccb_buffer.begin() + queue.ccb_buffer_offset};
-    }
-
-    return std::make_pair(dcb, ccb);
-}
-
 void Liverpool::SubmitGfx(std::span<const u32> dcb, std::span<const u32> ccb) {
     auto& queue = mapped_queues[GfxQueueId];
 
+    // Own the submitted top-level commands until their coroutine is destroyed.
+    // A rotating scratch buffer reset on SubmitDone can still be in use.
+    std::vector<u32> snapshot;
+    auto scan_dcb = dcb;
     if (EmulatorSettings.IsCopyGpuBuffers()) {
-        std::tie(dcb, ccb) = CopyCmdBuffers(dcb, ccb);
+        snapshot.reserve(dcb.size() + ccb.size());
+        if (!dcb.empty()) snapshot.insert(snapshot.end(), dcb.begin(), dcb.end());
+        if (!ccb.empty()) snapshot.insert(snapshot.end(), ccb.begin(), ccb.end());
+        scan_dcb = std::span<const u32>{snapshot}.first(dcb.size());
     }
 
     // The copy for the draw preparation workers is made before taking the queue lock, which
     // the GPU thread needs to pick up work.
     auto* draw_prep = rasterizer ? &rasterizer->GetDrawPreparation() : nullptr;
-    auto prep_submission = draw_prep ? draw_prep->Build(dcb) : nullptr;
+    auto prep_submission = draw_prep ? draw_prep->Build(scan_dcb) : nullptr;
     {
         // Numbering, enqueueing and queueing under one lock keep the three orders identical.
         std::scoped_lock lock{queue.m_access};
@@ -1882,7 +1867,7 @@ void Liverpool::SubmitGfx(std::span<const u32> dcb, std::span<const u32> ccb) {
             seq = gfx_submit_seq++;
             draw_prep->Enqueue(seq, std::move(prep_submission));
         }
-        auto task = ProcessGraphics(dcb, ccb, seq);
+        auto task = ProcessGraphics(dcb, ccb, seq, std::move(snapshot));
         queue.submits.emplace(task.handle);
     }
 

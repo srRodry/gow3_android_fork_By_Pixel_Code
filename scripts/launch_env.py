@@ -8,6 +8,7 @@ Linux run.sh missed the GoW3 graphics defaults and the DMEM, so textures were co
 game faulted building its heaps.
 """
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -246,6 +247,17 @@ def derive(game, config, state_path, env, regional_out=None, patches_dir=None, p
     if unified_fps:
         vblank, fps_env = android_fps.timing(fps_config, names, regional)
         updates.update(fps_env)
+        edge_token = ini.get('pixel_edge30', '')
+        if not compile_only and re.fullmatch(r'[0-9a-f-]{36}', edge_token):
+            applied = ('Resolution Patch - 720p' in names and graphics['render_resolution'] == '720p'
+                       and fps_env.get('GOW3_FPS_LIMIT') == '30')
+            print('PIXEL_EDGE30 profile={} patch720p={} target={}'.format(edge_token,
+                'applied' if applied else 'unconfirmed', fps_env.get('GOW3_FPS_LIMIT', 'unknown')),
+                file=sys.stderr)
+            if applied and 'GOW3_COPY_GPU_BUFFERS' not in env:
+                updates['GOW3_COPY_GPU_BUFFERS'] = '1'
+                print('PIXEL_PM4 top_level_snapshot=on', file=sys.stderr)
+
     updates.update({'GOW3_GAME_TITLE': identity['title_id'] or 'unknown',
                     'GOW3_GAME_VERSION': identity['app_version'] or 'unknown',
                     'GOW3_EBOOT_SHA256': identity['eboot_sha256'] or 'unavailable',

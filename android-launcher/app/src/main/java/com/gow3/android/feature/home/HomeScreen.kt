@@ -42,11 +42,16 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gow3.android.R
 import ro.cobrabm.fexdroid.FpsSelection
+import ro.cobrabm.fexdroid.EdgeProfileStatus
 import com.gow3.android.data.Gow3Ini
 import com.gow3.android.feature.about.LanguageSetting
 import com.gow3.android.ui.components.LauncherColors
 import com.gow3.android.ui.components.ScreenColumn
 import java.io.File
+import java.util.UUID
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 
 @Composable
 internal fun HomeScreen(
@@ -66,6 +71,8 @@ internal fun HomeScreen(
     val isBionic = ro.cobrabm.fexdroid.GpuDriverManager.supported(context)
     val supportsAot = context.packageName == "com.gow3.android.bionic.ub2"
     var iniValues by remember { mutableStateOf(loadIni(context)) }
+    var runtimeConfirmed by remember { mutableStateOf(edgeProfileConfirmed(context, iniValues["pixel_edge30"])) }
+    var saveFailed by remember { mutableStateOf(false) }
     var gameDir by remember(pkgGeneration) { mutableStateOf(currentGameDir(context)) }
     var updateDir by remember(pkgGeneration) { mutableStateOf(currentUpdateDir(context)) }
 
@@ -76,6 +83,7 @@ internal fun HomeScreen(
                 gameDir = currentGameDir(context)
                 updateDir = currentUpdateDir(context)
                 iniValues = loadIni(context)
+                runtimeConfirmed = edgeProfileConfirmed(context, iniValues["pixel_edge30"])
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -124,15 +132,31 @@ internal fun HomeScreen(
         }
         HomeSection(stringResource(R.string.home_section_video)) {
             if (supportsAot) {
+                val profileToken = iniValues["pixel_edge30"]
+                val profileSaved = profileToken != null &&
+                    edgeProfileSettings.all { (key, value) -> iniValues[key] == value }
                 HomeAction(stringResource(R.string.pixel_edge30_profile),
-                    iconRes = R.drawable.ic_tune, enabled = !aotBusy) {
-                    if (!applyChanges(linkedMapOf("render_resolution" to "720p",
-                            "output_res" to "1280x720", "frames_queued" to "2",
-                            "upscaler" to "off", "preset" to "0",
-                            "fps_limit" to "30", "engine_fps" to "60", "vsync" to "0"))) {
-                        Toast.makeText(context, R.string.pixel_edge30_save_failed, Toast.LENGTH_SHORT).show()
-                    }
+                    iconRes = R.drawable.ic_tune, enabled = !aotBusy && !pkgInstallBusy) {
+                    val config = gow3IniFile(context)
+                    val updates = edgeProfileSettings + ("pixel_edge30" to UUID.randomUUID().toString())
+                    val written = Gow3Ini.write(config, updates)
+                    val saved = Gow3Ini.read(config)
+                    iniValues = loadIni(context)
+                    saveFailed = !written || !updates.all { (key, value) -> saved[key] == value }
+                    if (!saveFailed) runtimeConfirmed = false
                 }
+                val profileMessage = when {
+                    saveFailed -> R.string.pixel_edge30_save_failed
+                    !profileSaved && profileToken != null -> R.string.pixel_edge30_changed
+                    !profileSaved -> R.string.pixel_edge30_not_set
+                    runtimeConfirmed -> R.string.pixel_edge30_confirmed
+                    else -> R.string.pixel_edge30_saved
+                }
+                Text(stringResource(profileMessage),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = if (profileSaved && !saveFailed)
+                    LauncherColors.gold else LauncherColors.textMuted, fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(stringResource(R.string.pixel_frame_stats), color = LauncherColors.textPrimary,
@@ -254,3 +278,12 @@ private fun LaunchButton(onClick: () -> Unit, enabled: Boolean) {
         Text(stringResource(R.string.start_game_button), color = LauncherColors.textPrimary, fontSize = 10.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.5.sp)
     }
 }
+
+private val edgeProfileSettings = linkedMapOf(
+    "render_resolution" to "720p", "output_res" to "1280x720",
+    "frames_queued" to "2", "upscaler" to "off", "preset" to "0",
+    "fps_limit" to "30", "engine_fps" to "60", "vsync" to "0",
+)
+
+private fun edgeProfileConfirmed(context: Context, token: String?): Boolean =
+    EdgeProfileStatus.confirmed(File(context.filesDir, "gow3port/logs/android-game.log"), token)

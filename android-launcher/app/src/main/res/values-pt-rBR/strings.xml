@@ -352,4 +352,9 @@
     <string name="pixel_edge30_profile">Aplicar perfil Edge 30 Ultra: 720p / 30 FPS</string>
     <string name="pixel_edge30_save_failed">Não foi possível salvar o perfil Edge 30 Ultra.</string>
     <string name="pixel_frame_stats">Diagnóstico de quadros (próxima abertura)</string>
+    <string name="pixel_edge30_not_set">Perfil não aplicado.</string>
+    <string name="pixel_edge30_changed">As configurações foram alteradas depois de salvar o perfil.</string>
+    <string name="pixel_edge30_saved">Perfil salvo: 720p / limite de 30 FPS. Abra o jogo para confirmar.</string>
+    <string name="pixel_edge30_confirmed">Última execução confirmada: 720p interno / limite de 30 FPS.</string>
+    <string name="pixel_gpu_command_error">O jogo parou por uma falha interna de gráficos (23). Exporte os logs para o diagnóstico.</string>
 </resources>

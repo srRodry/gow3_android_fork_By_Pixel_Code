@@ -1,6 +1,6 @@
-# God of War III — Daedalus Fork · Bionic
+# God of War III — Pixel Code · Bionic
 
-**Version: 2.1.6-daedalus.4-bionic**
+**Version: 3.0.0 Pixel Preview 2 · ARM64 AOT**
 
 [Português (Brasil)](README.md) | **English**
 
@@ -10,7 +10,7 @@ Fork maintained by **erickmendes22 — [Daedalus Emulator](https://www.youtube.c
 
 This version uses **Bionic, Android's native system library**, with **AHardwareBuffer** presentation and Vulkan integration for system or custom drivers.
 
-The game's original **x86-64 code is still translated to ARM64 by FEXCore**, while the shadPS4-based renderer translates graphics to Vulkan.
+The game's **x86-64 code is recompiled locally to ARM64 (AOT)**. This preview is based on Daedalus Bionic 3.0.0 with no FEX fallback; the shadPS4-based renderer translates graphics to Vulkan.
 
 The project is dedicated to **God of War III Remastered**.
 
@@ -40,7 +40,7 @@ Patches depend on the edition and executable version. The patches available in t
 
 ## Installation
 
-1. Download and install the APK from [Releases](https://github.com/erickmendes22/gow3_android_daedalus_fork/releases).
+1. Download and install the APK from [Releases](https://github.com/srRodry/gow3_android_fork_By_Pixel_Code/releases).
 2. Grant the file access permission requested on first launch.
 3. Select a folder containing the extracted game or use **Install PKG**.
 4. Configure your preferred resolution, patches and driver.
@@ -56,7 +56,6 @@ Performance varies with the device, driver, resolution and selected effects.
 - **[FelipePrado0/gow3_pc](https://github.com/FelipePrado0/gow3_pc)** and **[R-V-L/gow3_pc](https://github.com/R-V-L/gow3_pc)** — upstream projects and port improvements.
 - **[deadinside28/bloodborne_pc](https://github.com/deadinside28/bloodborne_pc)** — project underlying the chain of ports.
 - **[cuesta4/shadPS4](https://github.com/cuesta4/shadPS4)** and **[the shadPS4 team](https://github.com/shadps4-emu/shadPS4)** — renderer and graphics fixes.
-- **[FEX-Emu](https://github.com/FEX-Emu/FEX)** — dynamic translation of x86-64 code to ARM64.
 - **[fexdroid](https://github.com/cobrabm12/fexdroid)** — Android infrastructure used by the original project.
 - **kvicken, cuesta4 and illusion0001** — patches and work underlying the resolution, texture, video and frame rate adaptations.
 - **StevenMXZ, WinNative-Emu and Mesa/Turnip contributors** — bundled drivers and their fixes.
