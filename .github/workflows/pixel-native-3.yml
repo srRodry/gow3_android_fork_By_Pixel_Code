@@ -80,7 +80,7 @@ jobs:
           "$bt/apksigner" verify --verbose --print-certs "out/pixel-delivery/$APK" | tee "$RUNNER_TEMP/pixel-signing.txt"
           grep -Fx 'Signer #1 certificate SHA-256 digest: 347ab2dc83a7291a28d920cdc937ca6812d0bd8db9964085c004b52cc2228cff' "$RUNNER_TEMP/pixel-signing.txt"
           "$bt/zipalign" -P 16 -c 4 "out/pixel-delivery/$APK"
-          python3 tools/android/bionic/validate_apk.py "out/pixel-delivery/$APK" --aapt "$bt/aapt" --dual-release
+          python3 tools/android/bionic/validate_apk.py "out/pixel-delivery/$APK" --aapt "$bt/aapt" --dual-release --pixel-preview2
           (cd out/pixel-delivery && sha256sum "$APK" > "$APK.sha256")
       - uses: actions/upload-artifact@v4
         with:
