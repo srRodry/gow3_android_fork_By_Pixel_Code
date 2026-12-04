@@ -1,0 +1,4 @@
+<resources>
+    <string name="pixel_vma_blocks">Blocos Vulkan menores (experimental)</string>
+    <string name="pixel_vma_hint">No Snapdragon, na próxima abertura. Tenta reduzir pausas longas de memória sem reduzir a qualidade.</string>
+</resources>

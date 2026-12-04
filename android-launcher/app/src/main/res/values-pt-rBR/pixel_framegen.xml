@@ -1,0 +1,5 @@
+<resources>
+    <string name="pixel_framegen_requested">Bloodframe %1$dx solicitado</string>
+    <string name="pixel_framegen_check_game">Confirme no menu Bloodframe dentro do jogo. Quadros gerados não aumentam o FPS real do jogo.</string>
+    <string name="pixel_framegen_engine_active">Motor ativo: %1$d× · %2$s FPS reais / %3$s FPS estimados com geração</string>
+</resources>

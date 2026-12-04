@@ -97,15 +97,15 @@ def main():
     p.add_argument('--aapt',required=True)
     p.add_argument('--ubo-test', action='store_true')
     p.add_argument('--dual-release', action='store_true')
-    p.add_argument('--pixel-preview2', action='store_true', help='Require Pixel Code Preview 2 package version')
+    p.add_argument('--pixel-preview3', action='store_true', help='Require Pixel Code Preview 3 package version')
     a=p.parse_args()
-    if a.pixel_preview2 and not a.dual_release:
-        p.error('--pixel-preview2 requires --dual-release')
+    if a.pixel_preview3 and not a.dual_release:
+        p.error('--pixel-preview3 requires --dual-release')
     badging=subprocess.check_output([a.aapt,'dump','badging',str(a.apk)],text=True)
     package = 'com.gow3.android.bionic.ub2' if (a.ubo_test or a.dual_release) else 'com.gow3.android.bionic'
     version = '3.0.0 - Bionic' if a.dual_release else '2.1.8-bionic'
-    if a.pixel_preview2:
-        version = '3.0.0 Pixel Preview 2'
+    if a.pixel_preview3:
+        version = '3.0.0 Pixel Preview 3'
     for expected in [f"name='{package}'","sdkVersion:'30'","targetSdkVersion:'28'",
                      "native-code: 'arm64-v8a'",f"versionName='{version}'"]:
         if expected not in badging:raise ValueError('APK identity mismatch: '+expected)
@@ -113,9 +113,9 @@ def main():
         apk.getinfo('lib/arm64-v8a/libgow3present.so')
         validate_payload(apk.read('assets/runtime.payload'),apk.read('assets/runtime.sha256').decode(),native_only=a.ubo_test or a.dual_release)
         if a.dual_release:
-            version_code = 2010840 if a.pixel_preview2 else 2010839
-            if a.pixel_preview2 and "application-label:'God of War III — Pixel Code'" not in badging:
-                raise ValueError('Pixel Code Preview 2 label mismatch')
+            version_code = 2010841 if a.pixel_preview3 else 2010839
+            if a.pixel_preview3 and "application-label:'God of War III — Pixel Code'" not in badging:
+                raise ValueError('Pixel Code Preview 3 label mismatch')
             if f"versionCode='{version_code}'" not in badging or 'Daedalus UB2 Test' in badging:
                 raise ValueError('Release version or app label mismatch')
             apk.getinfo('lib/arm64-v8a/libgow3present_mali.so')

@@ -18,6 +18,7 @@ SOURCE_APK_SHA = '69d5bbcbdc41663a98ecfb5cc0dc081742f1a26263fad6692ce0a51d666bea
 GPU = 'gow3port/arm64/lib/libgow3gpu.so'
 JNI = ('libbbrecomp.so', 'libgow3present.so', 'libgow3present_mali.so')
 LAUNCH = 'gow3port/scripts/launch_env.py'
+RUNNER = 'gow3port/run-bionic.sh'
 
 
 def digest(data):
@@ -118,6 +119,7 @@ def stage(baseline, renderer, llvm_bin):
             if prefix == 'runtime':
                 check_renderer(original, renderer, llvm_bin)
                 changes[GPU] = renderer.read_bytes()
+                changes[RUNNER] = (ROOT / 'tools/android/bionic/run-bionic.sh').read_bytes()
             updated = rewrite(original, changes)
             with tarfile.open(fileobj=io.BytesIO(updated), mode='r:gz') as tar:
                 jni_name = 'libgow3present.so' if prefix == 'runtime' else 'libgow3present_mali.so'

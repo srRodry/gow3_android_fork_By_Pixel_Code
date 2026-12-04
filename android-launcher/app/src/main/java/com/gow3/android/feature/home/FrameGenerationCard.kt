@@ -1,5 +1,7 @@
 package com.gow3.android.feature.home
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,6 +15,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +29,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.widget.Toast
 import com.gow3.android.R
 import androidx.compose.ui.res.stringResource
@@ -36,11 +47,39 @@ internal fun FrameGenerationCard(enabled: Boolean = true) {
     val context = LocalContext.current
     val storage = remember(context) { FrameGenStorage(context) }
     var selected by remember { mutableIntStateOf(storage.enabledMultiplier()) }
-    val dllFound = storage.hasDll()
+    var dllFound by remember { mutableStateOf(storage.hasDll()) }
+    var importing by remember { mutableStateOf(false) }
+    val owner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    DisposableEffect(owner, storage) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                dllFound = storage.hasDll()
+                selected = storage.enabledMultiplier()
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !importing) {
+            importing = true
+            scope.launch {
+                try {
+                    val imported = withContext(Dispatchers.IO) { storage.importDll(uri) }
+                    dllFound = storage.hasDll()
+                    Toast.makeText(context, if (imported) R.string.settings_framegen_import_ok
+                        else R.string.settings_framegen_import_failed, Toast.LENGTH_LONG).show()
+                } finally {
+                    importing = false
+                }
+            }
+        }
+    }
     fun choose(value: Int) {
         if (storage.setMultiplier(value)) selected = value
-        else Toast.makeText(context,
-            context.getString(R.string.framegen_import_first), Toast.LENGTH_LONG).show()
+        else Toast.makeText(context, if (value > 0 && !storage.hasDll())
+            R.string.framegen_import_first else R.string.settings_save_failed, Toast.LENGTH_LONG).show()
     }
     Column(
         modifier = Modifier.fillMaxWidth()
@@ -52,12 +91,15 @@ internal fun FrameGenerationCard(enabled: Boolean = true) {
         Text(stringResource(R.string.framegen_section), color = LauncherColors.gold,
             fontWeight = FontWeight.Bold, fontSize = 12.sp)
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (selected >= 2) stringResource(R.string.framegen_status_on_fmt, selected)
-                else stringResource(R.string.framegen_status_off),
+            Text(when {
+                !dllFound -> stringResource(R.string.settings_framegen_missing)
+                selected >= 2 -> stringResource(R.string.pixel_framegen_requested, selected)
+                else -> stringResource(R.string.framegen_status_off)
+            },
                 modifier = Modifier.weight(1f), color = LauncherColors.textPrimary, fontSize = 14.sp)
-            Switch(checked = selected >= 2, onCheckedChange = {
+            Switch(checked = dllFound && selected >= 2, onCheckedChange = {
                 choose(if (it) storage.preferredMultiplier() else 0)
-            }, enabled = enabled && (dllFound || selected >= 2))
+            }, enabled = enabled && dllFound)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (multiplier in 2..4) {
@@ -71,8 +113,18 @@ internal fun FrameGenerationCard(enabled: Boolean = true) {
                     fontWeight = if (selected == multiplier) FontWeight.Bold else FontWeight.Normal)
             }
         }
-        Text(if (dllFound) stringResource(R.string.framegen_next_launch)
-             else stringResource(R.string.framegen_missing_hint),
-             color = LauncherColors.textMuted, fontSize = 11.sp)
+        if (!dllFound) {
+            Text(stringResource(R.string.settings_framegen_import),
+                modifier = Modifier.fillMaxWidth()
+                    .background(LauncherColors.crimson, RoundedCornerShape(8.dp))
+                    .clickable(enabled = enabled && !importing) { importer.launch(arrayOf("*/*")) }
+                    .padding(12.dp),
+                color = LauncherColors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.settings_framegen_notice),
+                color = LauncherColors.textMuted, fontSize = 11.sp)
+        } else {
+            Text(stringResource(R.string.pixel_framegen_check_game),
+                color = LauncherColors.textMuted, fontSize = 11.sp)
+        }
     }
 }

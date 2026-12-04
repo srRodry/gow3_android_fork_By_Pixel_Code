@@ -55,7 +55,7 @@ u32 Swapchain::MaxImageCount() { return BufferCount(); }
 
 Swapchain::Swapchain(const Instance& instance_, const Frontend::WindowSDL& window_,
                      u32 framegen_multiplier)
-    : instance{instance_}, window{window_} {
+    : instance{instance_}, window{window_}, active_framegen_multiplier{framegen_multiplier} {
     image_count = BufferCount(framegen_multiplier);
     const vk::PhysicalDeviceExternalSemaphoreInfo semaphore_info{
         .handleType = vk::ExternalSemaphoreHandleTypeFlagBits::eSyncFd,
@@ -68,7 +68,7 @@ Swapchain::Swapchain(const Instance& instance_, const Frontend::WindowSDL& windo
         "swapchain cannot synchronize with the app");
     if (Gow3Present::Client::Configured()) {
         if (!client.Connect(window.GetWidth(), window.GetHeight(), AhbFormat, image_count,
-                            Gow3Settings::Get().vsync.load() || framegen_multiplier >= 2)) {
+                            WantsFifo())) {
             std::printf("Present: no connection to the app: frames are rendered but not shown\n");
         }
     } else {
@@ -77,9 +77,13 @@ Swapchain::Swapchain(const Instance& instance_, const Frontend::WindowSDL& windo
     Create(window.GetWidth(), window.GetHeight());
 }
 
+bool Swapchain::WantsFifo() const {
+    // The base-game limiter turns vsync off; generated frames still need FIFO.
+    return Gow3Settings::Get().vsync.load() || active_framegen_multiplier >= 2;
+}
+
 void Swapchain::UpdateVsync() {
-    const bool fifo = Gow3Settings::Get().vsync;
-    if (client.Connected()) client.SetFifo(fifo);
+    if (client.Connected()) client.SetFifo(WantsFifo());
 }
 
 Swapchain::~Swapchain() {
@@ -254,8 +258,8 @@ void Swapchain::CreateBuffer(u32 index) {
 }
 
 void Swapchain::SetFrameGeneration(u32 multiplier) {
-    const bool fifo = Gow3Settings::Get().vsync.load() || multiplier >= 2;
-    if (client.Connected() && !client.SetFifo(fifo)) PeerGone();
+    active_framegen_multiplier = multiplier;
+    if (client.Connected() && !client.SetFifo(WantsFifo())) PeerGone();
     const u32 target_count = BufferCount(multiplier);
     if (target_count == image_count) return;
     image_count = target_count;

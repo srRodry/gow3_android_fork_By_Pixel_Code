@@ -1,0 +1,4 @@
+<resources>
+    <string name="pixel_vma_blocks">Smaller Vulkan blocks (experimental)</string>
+    <string name="pixel_vma_hint">Snapdragon only, on the next launch. Tries to reduce long memory allocations without reducing quality.</string>
+</resources>

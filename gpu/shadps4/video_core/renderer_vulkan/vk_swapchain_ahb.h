@@ -118,7 +118,9 @@ private:
     std::deque<u32> free_queue; ///< buffers the game may render into, in release order
     u32 width = 0;
     u32 height = 0;
+    u32 active_framegen_multiplier = 0;
     u32 image_count = 3;
+    bool WantsFifo() const;
     u32 image_index = 0;
     u32 generation = 0;
     u64 frame_counter = 0;

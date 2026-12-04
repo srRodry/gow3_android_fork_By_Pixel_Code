@@ -27,6 +27,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.FileInputStream;
 import java.io.OutputStream;
 import java.io.FileOutputStream;
@@ -46,6 +47,7 @@ import java.util.regex.Pattern;
 /** God of War III-only Android player. Keeps the game surface alive beneath its sliding drawer. */
 public final class GameActivity extends Activity {
     private boolean aotRedirecting;
+    private volatile PrintWriter currentGameLog;
     /** The app's files (application id com.gow3.android), its Linux rootfs and gow3port runtime.
      *  Rootfs programs are launched through the in-tree loader when their PT_INTERP slot cannot
      *  hold the app-private path. */
@@ -57,17 +59,34 @@ public final class GameActivity extends Activity {
     private static final int REQUEST_FOLDER=1, REQUEST_STORAGE=2, REQUEST_GSR2_CAPTURE_ZIP=3;
     private SurfaceHolder pendingHolder;
     private final Handler main=new Handler(Looper.getMainLooper());
+    // Reuse a single settings snapshot for the HUD and presentation polls.
+    private File cachedIniFile;
+    private Map<String,String> cachedSettings;
+    private long cachedIniModified, cachedIniSize, cachedIniReadTime;
+    private Map<String,String> polledSettings(boolean force) {
+        if (cachedIniFile==null) cachedIniFile=new File(BASE,"gow3.ini");
+        long modified=cachedIniFile.lastModified(), size=cachedIniFile.length();
+        long now=android.os.SystemClock.uptimeMillis();
+        if (force || cachedSettings==null || modified!=cachedIniModified ||
+                size!=cachedIniSize || now-cachedIniReadTime>=5000) {
+            cachedSettings=HudConfig.readValues(cachedIniFile);
+            cachedIniModified=modified;
+            cachedIniSize=size;
+            cachedIniReadTime=now;
+        }
+        return cachedSettings;
+    }
     // The native ImGui menu and Android graphics settings share gow3.ini.
     private final Runnable hudConfigPoll = new Runnable() {
         @Override public void run() {
             if (destroyed) return;
-            syncHudConfig();
+            syncHudConfig(false);
             main.postDelayed(this, 500);
         }
     };
-    private void syncHudConfig() {
+    private void syncHudConfig(boolean force) {
         if (!bionicRuntime() || perfHud == null) return;
-        HudConfig cfg = HudConfig.load(new File(BASE, "gow3.ini"));
+        HudConfig cfg = HudConfig.fromValues(polledSettings(force));
         perfHud.setConfiguration(cfg);
         if ((perfHud.getVisibility() == View.VISIBLE) != cfg.enabled) perfHud.setActive(cfg.enabled);
     }
@@ -331,7 +350,7 @@ public final class GameActivity extends Activity {
         }
         perfHudItem=menuItem("ic_tune","Performance HUD — position / FPS / GPU / CPU","",() -> {
             if (bionicRuntime()) {
-                HudControls.show(this,new File(BASE,"gow3.ini"),() -> { syncHudConfig(); refreshDrawer(); });
+                HudControls.show(this,new File(BASE,"gow3.ini"),() -> { syncHudConfig(true); refreshDrawer(); });
             } else {
                 boolean on=!getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("performance_hud",false);
                 getSharedPreferences("gow3",MODE_PRIVATE).edit().putBoolean("performance_hud",on).apply();
@@ -533,7 +552,8 @@ public final class GameActivity extends Activity {
         if (frameGenItem!=null) {
             int multiplier=getSharedPreferences("gow3",MODE_PRIVATE)
                     .getInt("framegen_multiplier",0);
-            setDetail(frameGenItem,multiplier>=2 ? multiplier+"x (native)" : "Off");
+            String detail = multiplier>=2 ? getString(com.gow3.android.R.string.pixel_framegen_requested,multiplier) : "Off";
+            setDetail(frameGenItem,detail);
         }
         setDetail(swapFaceItem,getSharedPreferences("gow3",MODE_PRIVATE).getBoolean("swap_square_triangle",false) ? "On" : "Off");
     }
@@ -835,7 +855,7 @@ public final class GameActivity extends Activity {
     }
 
     private void updatePresentationRate() {
-        int target=Integer.parseInt(FpsSelection.selected(setting("fps_limit"),setting("engine_fps")));
+        int target=Integer.parseInt(FpsSelection.selected(polledSettings(false)));
         int refresh=Math.max(1,Math.round(getWindowManager().getDefaultDisplay().getRefreshRate()));
         Gow3Present.updateFramePacing(target,refresh);
     }
@@ -1053,6 +1073,8 @@ public final class GameActivity extends Activity {
                             }
                             zip.closeEntry();
                         }
+                        PrintWriter liveLog=currentGameLog;
+                        if (liveLog!=null) liveLog.flush();
                         File log=new File(BASE,"logs/android-game.log");
                         if (log.isFile()) {
                             zip.putNextEntry(new ZipEntry("logs/android-game.log"));
@@ -1087,6 +1109,7 @@ public final class GameActivity extends Activity {
         if (destroyed) return;
         hadError=false;
         new File(BASE,"ime.request").delete(); new File(BASE,"ime.request.result").delete();
+        new File(BASE,"framegen.stats").delete();
         try {
             final long launchTime=System.currentTimeMillis();
             Process launched=bionicRuntime() ? process("/system/bin/sh",BASE+"/run-bionic.sh",
@@ -1096,10 +1119,23 @@ public final class GameActivity extends Activity {
             if (destroyed) { stopGame(); return; }
             Thread log=new Thread(() -> {
                 try (BufferedReader r=new BufferedReader(new InputStreamReader(launched.getInputStream()));
-                     PrintWriter out=new PrintWriter(new File(BASE,"logs/android-game.log"))) {
+                     PrintWriter out=new PrintWriter(new BufferedWriter(new java.io.FileWriter(
+                         new File(BASE,"logs/android-game.log"))))) {
+                    currentGameLog=out;
+                    long nextFlush=0;
+                    int buffered=0;
                     String line; while ((line=r.readLine())!=null) {
-                        out.println(line); out.flush();
+                        out.println(line);
+                        long now=android.os.SystemClock.uptimeMillis();
+                        if (++buffered >= 64 || now >= nextFlush ||
+                                line.startsWith("PIXEL_EDGE30 ") || line.startsWith("VideoOut: ") ||
+                                line.startsWith("STOP:") || line.contains("<Critical>")) {
+                            out.flush();
+                            nextFlush=now+250;
+                            buffered=0;
+                        }
                     }
+                    out.flush();
                     int code=launched.waitFor();
                     if (game==launched) {
                         // This status was previously shown only in the UI, not in the exported ZIP.

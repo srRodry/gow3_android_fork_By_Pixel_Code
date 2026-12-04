@@ -58,14 +58,17 @@ final class FrameGenDialog {
         catch(Exception ignored) {}
         return props;
     }
-    private String engineStatus() {
-        Properties stats=read(new File(base,"framegen.stats"));
+    private String engineStatus(int requested) {
+        File snapshot=new File(base,"framegen.stats");
+        if (requested<2) return UiText.get(activity,"Off");
+        long age=System.currentTimeMillis()-snapshot.lastModified();
+        Properties stats=age>=0 && age<=5000 ? read(snapshot) : new Properties();
         int mult=0;
         try { mult=Integer.parseInt(stats.getProperty("multiplier","0")); }
         catch(Exception ignored) {}
-        if(mult>=2 && mult<=4) {
-            return UiText.get(activity,"Engine active: ")+mult+"× · "+stats.getProperty("source_fps","0")+
-                   UiText.get(activity," real FPS / ")+stats.getProperty("presented_fps","0")+UiText.get(activity," displayed FPS");
+        if(mult==requested && mult<=4) {
+            return activity.getString(com.gow3.android.R.string.pixel_framegen_engine_active,
+                mult,stats.getProperty("source_fps","0"),stats.getProperty("presented_fps","0"));
         }
         File log=new File(base,"logs/android-game.log");
         if(log.isFile()) {
@@ -141,7 +144,7 @@ final class FrameGenDialog {
         File dll=new File(base,"Lossless.dll");
         note(box,dll.isFile() && dll.length()>0 ? "Lossless.dll found" :
             "Lossless.dll missing: import it in Settings → General. The engine cannot start without it.",1f);
-        note(box,engineStatus(),0.9f);
+        note(box,engineStatus(requested),0.9f);
         final Runnable enabled=() -> {
             boolean on=selected(mult)>0; flow.setEnabled(on);
             performance.setEnabled(on);half.setEnabled(on);
@@ -152,6 +155,10 @@ final class FrameGenDialog {
           .setView(scroll).setNegativeButton(UiText.get(activity,"Cancel"),null)
           .setPositiveButton(UiText.get(activity,"Apply live"),(dialog,ignored)->{
             int value=Integer.parseInt(VALUES[selected(mult)]);
+            if(value>0 && (!dll.isFile()||dll.length()==0)) {
+                Toast.makeText(activity, com.gow3.android.R.string.framegen_import_first, Toast.LENGTH_LONG).show();
+                return;
+            }
             String flowString=String.format(Locale.ROOT,"%.2f",0.25f+flow.getProgress()*0.05f);
             boolean okay=saveState(value,flowString,performance.isChecked(),half.isChecked());
             if(okay) {
@@ -164,8 +171,6 @@ final class FrameGenDialog {
                 if(applied!=null)applied.run();
             }
             Toast.makeText(activity,!okay?"Frame generation state could not be written":
-                value>0 && (!dll.isFile()||dll.length()==0)?
-                "Imported Lossless.dll required; engine remains off":
                 value>0?"Bloodframe "+value+"× requested; verify FPS and status in this menu":
                 "Bloodframe disabled",Toast.LENGTH_LONG).show();
           }).show();

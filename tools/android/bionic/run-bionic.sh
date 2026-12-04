@@ -1,5 +1,4 @@
 #!/system/bin/sh
-export GOW3_PERF_DIAG_DEFAULT=1
 # Experimental Android/Bionic runtime. No Debian, X server or Linux loader.
 set -eu
 files=${FXD_FILES:?FXD_FILES must identify the app private files directory}
@@ -138,12 +137,18 @@ mem_kb=$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null || true)
 [ -n "$mem_kb" ] && [ "$mem_kb" -gt 0 ] && export GOW3_DEVICE_MEM_MB=${GOW3_DEVICE_MEM_MB:-$((mem_kb/1024))}
 # Select game rendering resolution directly.
 export GOW3_ANDROID_PORT=1
-# Enable the bounded existing frame and wait counters with a build default or
-# by setting perf_diagnostics=1. No new GPU waits are issued by these counters.
-perf_diagnostics=$(setting perf_diagnostics)
-[ -n "$perf_diagnostics" ] || perf_diagnostics=${GOW3_PERF_DIAG_DEFAULT:-0}
+# Deep diagnostics are opt-in. Do not enqueue timestamp queries during normal play.
+perf_diagnostics=$(setting frame_stats)
 if [ "$perf_diagnostics" = 1 ]; then
     export GOW3_FRAME_STATS=1 GOW3_PERF_DIAG=1
+    echo "Pixel diagnostics: on"
+else
+    unset GOW3_FRAME_STATS GOW3_PERF_DIAG
+    export GOW3_GPU_PROFILE=0
+    echo "Pixel diagnostics: off"
+fi
+if [ "$mode" = game ] && [ "$(setting pixel_vma_128)" = 1 ]; then
+    export GOW3_PIXEL_VMA_128=1
 fi
 # R7 forensic probe: one 32x18 RGB readback per GSR2 Vulkan stage, written
 # into android-game.log. No image substitution and no framegen/HUD changes.

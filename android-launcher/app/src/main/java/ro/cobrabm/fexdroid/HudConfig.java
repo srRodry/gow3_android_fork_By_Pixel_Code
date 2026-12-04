@@ -47,7 +47,9 @@ final class HudConfig {
         return values;
     }
     static HudConfig load(File file) {
-        Map<String,String> m = readValues(file);
+        return fromValues(readValues(file));
+    }
+    static HudConfig fromValues(Map<String,String> m) {
         return new HudConfig("1".equals(m.get(ENABLED)),
                 number(m.get(ANCHOR), 1), number(m.get(VERTICAL), 0), 0, 0);
     }

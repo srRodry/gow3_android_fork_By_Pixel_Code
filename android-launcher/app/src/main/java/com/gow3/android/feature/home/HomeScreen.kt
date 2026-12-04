@@ -159,6 +159,14 @@ internal fun HomeScreen(
                     fontWeight = FontWeight.Medium)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(stringResource(R.string.pixel_vma_blocks), color = LauncherColors.textPrimary,
+                        modifier = Modifier.weight(1f))
+                    Switch(checked = iniValues["pixel_vma_128"] == "1", enabled = !aotBusy,
+                        onCheckedChange = { save("pixel_vma_128", if (it) "1" else "0") })
+                }
+                Text(stringResource(R.string.pixel_vma_hint), color = LauncherColors.textMuted, fontSize = 12.sp)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(stringResource(R.string.pixel_frame_stats), color = LauncherColors.textPrimary,
                         modifier = Modifier.weight(1f))
                     Switch(checked = iniValues["frame_stats"] == "1", enabled = !aotBusy,

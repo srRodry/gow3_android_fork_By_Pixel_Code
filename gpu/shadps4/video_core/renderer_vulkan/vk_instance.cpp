@@ -830,10 +830,22 @@ void Instance::CreateAllocator() {
         .vkGetDeviceProcAddr = VULKAN_HPP_DEFAULT_DISPATCHER.vkGetDeviceProcAddr,
     };
 
+    vk::DeviceSize block_preference = 0;
+#ifdef __ANDROID__
+    // A 256 MiB allocation took over 430 ms during a measured scene load.
+    // This is a VMA preference, not a hard limit or a RAM preallocation.
+    if (driver_id == vk::DriverId::eMesaTurnip || driver_id == vk::DriverId::eQualcommProprietary) {
+        if (EmulatorSettingsImpl::Flag("GOW3_PIXEL_VMA_128", false)) {
+            block_preference = 128ull << 20;
+            std::printf("Pixel Vulkan: preferred_heap_block_mib=128\n");
+        }
+    }
+#endif
     const VmaAllocatorCreateInfo allocator_info = {
         .flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT,
         .physicalDevice = physical_device,
         .device = *device,
+        .preferredLargeHeapBlockSize = block_preference,
         .pDeviceMemoryCallbacks = Gow3Stats::enabled ? &memory_callbacks : nullptr,
         .pVulkanFunctions = &functions,
         .instance = *instance,
