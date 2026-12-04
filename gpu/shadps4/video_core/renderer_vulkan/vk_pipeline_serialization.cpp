@@ -892,7 +892,23 @@ bool PipelineCache::CheckCacheProfile() {
         // and every later session compiled every shader again (stutters on each new area).
         // Start a fresh cache for this build and GPU instead.
         LOG_WARNING(Render, "Pipeline cache isn't compatible with current system: rebuilding it");
-        Storage::DataBase::Instance().Clear();
+        // gow3: preserve the old store instead of deleting it. The entries stay
+        // unusable for this driver (the profile still differs), but they survive
+        // a switch back, and a future launch can restore them. The hash names the
+        // profile the store was built for, so each driver keeps its own backup.
+        u64 profile_hash = 14695981039346656037ull;
+        const u8* profile_bytes = reinterpret_cast<const u8*>(&cached_profile);
+        for (size_t i = 0; i < sizeof(cached_profile); ++i) {
+            profile_hash = (profile_hash ^ profile_bytes[i]) * 1099511628211ull;
+        }
+        const char* hex = "0123456789abcdef";
+        std::string suffix = ".incompatible-";
+        for (int shift = 60; shift >= 0; shift -= 4) {
+            suffix += hex[(profile_hash >> shift) & 0xf];
+        }
+        if (!Storage::DataBase::Instance().ArchiveIncompatible(suffix)) {
+            Storage::DataBase::Instance().Clear();
+        }
         Storage::DataBase::Instance().FinishPreload();
         profile_data.resize(sizeof(profile));
         std::memcpy(profile_data.data(), &profile, sizeof(profile));

@@ -311,6 +311,33 @@ void DataBase::Clear() {
     LOG_WARNING(Render, "Pipeline cache cleared ({} files): it is rebuilt for this build", removed);
 }
 
+bool DataBase::ArchiveIncompatible(const std::string& suffix) {
+    if (!opened || EmulatorSettings.IsPipelineCacheArchived()) {
+        return false;
+    }
+    std::error_code ec;
+    std::filesystem::path backup = cache_path;
+    backup += suffix;
+    // One preserved store per profile; drop a previous one with the same name.
+    std::filesystem::remove_all(backup, ec);
+    ec.clear();
+    std::filesystem::rename(cache_path, backup, ec);
+    if (ec) {
+        LOG_WARNING(Render, "Pipeline cache archive failed ({}): keeping the old store",
+                    ec.message());
+        return false;
+    }
+    std::filesystem::create_directories(cache_path, ec);
+    if (ec) {
+        LOG_WARNING(Render, "Pipeline cache archive failed to recreate {} ({})",
+                    cache_path.string(), ec.message());
+        return false;
+    }
+    LOG_WARNING(Render, "Pipeline cache preserved at {}: it is rebuilt for this build",
+                backup.string());
+    return true;
+}
+
 void DataBase::FinishPreload() {
     if (EmulatorSettings.IsPipelineCacheArchived()) {
         mz_zip_writer_init_from_reader(&zip_ar, cache_path.string().c_str());

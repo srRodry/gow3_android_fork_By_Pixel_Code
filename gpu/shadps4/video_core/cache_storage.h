@@ -34,6 +34,12 @@ public:
     void FinishPreload();
     /// gow3: removes every cached blob (an incompatible cache is rebuilt, not ignored).
     void Clear();
+    /// gow3: moves the whole store aside instead of deleting it, so a cache built
+    /// for another driver/profile survives a switch (see CheckCacheProfile).
+    /// `suffix` is appended to the store directory name (e.g.
+    /// ".incompatible-<profile hash>"). False when the store is archived (zip)
+    /// or not open, or when the rename fails; the caller then falls back to Clear().
+    bool ArchiveIncompatible(const std::string& suffix);
 
     bool Save(BlobType type, const std::string& name, std::vector<u8>&& data);
     bool Save(BlobType type, const std::string& name, std::vector<u32>&& data);
