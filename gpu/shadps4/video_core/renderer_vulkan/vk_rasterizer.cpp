@@ -1640,7 +1640,7 @@ bool Rasterizer::BindResources(const Pipeline* pipeline) {
     Shader::Backend::Bindings binding{};
     push_data = MakeUserData(Regs());
     if (!HelperEligible(pipeline)) {
-        ++helper_serial;
+        if (stats) ++helper_serial;
         for (const auto* stage : pipeline->GetStages()) {
             if (!stage) {
                 continue;

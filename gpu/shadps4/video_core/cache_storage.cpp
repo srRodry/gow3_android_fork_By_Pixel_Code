@@ -152,7 +152,7 @@ bool WriteVector(const BlobType type, std::filesystem::path&& path, std::vector<
         // Publish the profile before queuing any blobs that depend on it.
         // Android can kill the game process without running the queue's shutdown.
         const bool saved = WriteFileAtomically(path, data);
-        if (!saved) LOG_ERROR(Render, "Failed to save the pipeline cache profile {}", path);
+        if (!saved) LOG_ERROR(Render, "Failed to save the pipeline cache profile {}", path.string());
         return saved;
     }
     auto request = std::packaged_task<void()>{[archived, path = std::move(path), data = std::move(data)] {
@@ -161,7 +161,7 @@ bool WriteVector(const BlobType type, std::filesystem::path&& path, std::vector<
             return;
         }
         if (ar_is_read_only) {
-            LOG_ERROR(Render, "Cannot save {}: pipeline cache archive is read-only", path);
+            LOG_ERROR(Render, "Cannot save {}: pipeline cache archive is read-only", path.string());
             return;
         }
         if (!mz_zip_writer_add_mem(&zip_ar, path.string().c_str(), data.data(),
