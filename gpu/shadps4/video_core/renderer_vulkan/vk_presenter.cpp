@@ -1153,6 +1153,9 @@ bool Presenter::PresentWithLsfg(Frame* frame) {
         // Wait for that copy before returning this frame to the free pool,
         // since there will be no present_done fence submission this cycle.
         present_scheduler.Wait(present_scheduler.CurrentTick() - 1);
+        if (window.GetWidth() != 0 && window.GetHeight() != 0) {
+            swapchain.Recreate(window.GetWidth(), window.GetHeight());
+        }
         std::printf("Bloodframe: no output buffer for real frame; source copy drained\n");
         return true;
     }
