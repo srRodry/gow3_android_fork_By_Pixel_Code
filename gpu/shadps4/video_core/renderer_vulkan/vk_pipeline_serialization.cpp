@@ -865,42 +865,59 @@ bool PipelineCache::CheckCacheProfile() {
         return false;
     }
 
-    Storage::DataBase::Instance().Open();
-
-    // Check if cache is compatible
-    std::vector<u8> profile_data{};
-    Storage::DataBase::Instance().Load(Storage::BlobType::ShaderProfile, "profile", profile_data);
-    if (profile_data.empty()) {
-        Storage::DataBase::Instance().FinishPreload();
-
-        profile_data.resize(sizeof(profile));
-        std::memcpy(profile_data.data(), &profile, sizeof(profile));
-        Storage::DataBase::Instance().Save(Storage::BlobType::ShaderProfile, "profile",
-                                           std::move(profile_data));
+    auto& db = Storage::DataBase::Instance();
+    db.Open();
+    if (!db.IsOpened()) {
         return false;
     }
-    if (profile_data.size() != sizeof(Shader::Profile)) {
-        LOG_WARNING(Render, "Pipeline cache profile has unexpected size ({} != {})",
-                    profile_data.size(), sizeof(Shader::Profile));
-    }
-    Shader::Profile cached_profile{};
-    if (profile_data.size() == sizeof(Shader::Profile)) {
+
+    std::vector<u8> profile_data;
+    const auto matches = [&] {
+        profile_data.clear();
+        db.Load(Storage::BlobType::ShaderProfile, "profile", profile_data);
+        if (profile_data.size() != sizeof(Shader::Profile)) {
+            return false;
+        }
+        Shader::Profile cached_profile{};
         std::memcpy(&cached_profile, profile_data.data(), sizeof(cached_profile));
+        return cached_profile == profile;
+    };
+    if (matches()) {
+        return true;
     }
-    if (profile_data.size() != sizeof(Shader::Profile) || cached_profile != profile) {
-        // gow3: upstream closed the cache for the session here, so it was never rewritten
-        // and every later session compiled every shader again (stutters on each new area).
-        // Start a fresh cache for this build and GPU instead.
-        LOG_WARNING(Render, "Pipeline cache isn't compatible with current system: rebuilding it");
-        Storage::DataBase::Instance().Clear();
-        Storage::DataBase::Instance().FinishPreload();
-        profile_data.resize(sizeof(profile));
-        std::memcpy(profile_data.data(), &profile, sizeof(profile));
-        Storage::DataBase::Instance().Save(Storage::BlobType::ShaderProfile, "profile",
-                                           std::move(profile_data));
-        return false;
+
+    if (db.ConcurrentReads()) {
+        // Reuse a compatible legacy directory. Otherwise isolate this profile
+        // so switching drivers can return to each previously warmed cache.
+        const auto fields = profile.CacheKeyFields();
+        const auto hash = XXH3_64bits(fields.data(), fields.size() * sizeof(fields[0]));
+        const auto key = fmt::format("profile-{:016x}", hash);
+        db.Close();
+        db.Open(key);
+        if (!db.IsOpened()) {
+            return false;
+        }
+        if (matches()) {
+            return true;
+        }
+        // A damaged or mismatching profile inside the selected directory
+        // cannot vouch for any of its blobs.
+        if (!db.Clear()) {
+            db.Close();
+            return false;
+        }
+        LOG_INFO(Render, "Initializing pipeline cache for {}", key);
+    } else if (!profile_data.empty()) {
+        LOG_WARNING(Render, "Pipeline cache archive profile differs; skipping preload");
     }
-    return true;
+
+    db.FinishPreload();
+    profile_data.resize(sizeof(profile));
+    std::memcpy(profile_data.data(), &profile, sizeof(profile));
+    if (!db.Save(Storage::BlobType::ShaderProfile, "profile", std::move(profile_data))) {
+        db.Close();
+    }
+    return false;
 }
 
 void PipelineCache::WarmUp(const std::function<void(u32, u32)>& progress) {
@@ -1065,7 +1082,12 @@ bool PipelineCache::StartBackgroundWarmUp() {
     background = new BackgroundWarmup;
     auto& warm = *background;
     warm.started = std::chrono::steady_clock::now();
-    warm.threads = WarmupThreadCount(std::max(1u, std::thread::hardware_concurrency()));
+#ifdef __ANDROID__
+    constexpr bool android = true;
+#else
+    const bool android = std::getenv("GOW3_ANDROID_PORT") != nullptr;
+#endif
+    warm.threads = WarmupThreadCount(std::max(1u, std::thread::hardware_concurrency()), android);
     warm.pool = std::make_unique<WarmupPool>(warm.threads, true);
     // The first job reads the whole store; with one thread the builds queue behind it.
     warm.pool->Push([this, &warm] {

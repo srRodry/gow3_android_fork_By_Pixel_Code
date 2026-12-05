@@ -38,6 +38,14 @@ echo "Bionic Vulkan selection: $turnip${GOW3_VULKAN_DRIVER:+ ($GOW3_VULKAN_DRIVE
 export GOW3_ANDROID_INPUT=1 GOW3_PAD_FILE="$base/android-pad.state" GOW3_PAD_QUIET=1
 export GOW3_IME_FILE="$base/ime.request" GOW3_AUDIO_FIFO="$base/audio.fifo"
 export GOW3_PRESENT_SOCKET="$base/present.sock"
+# Keep the spinning helper opt-in, and make matched Android A/B runs possible.
+texture_helper=$(setting texture_helper)
+case "$texture_helper" in
+  0|1) export GOW3_TEXTURE_HELPER="$texture_helper" ;;
+esac
+case "$(setting perf_capture)" in
+  1) export GOW3_FRAME_STATS=1 GOW3_PERF_DIAG=1 GOW3_GPU_PROFILE=1 ;;
+esac
 export GOW3_READBACK_LINEAR=1
 export GOW3_COPY_GPU_BUFFERS=1
 probe="$runtime/bin/gow3-probe"

@@ -25,6 +25,7 @@
 #include "core/emulator_settings.h"
 #include "core/libraries/kernel/time.h"
 #include "core/libraries/videoout/driver.h"
+#include "core/libraries/videoout/frame_pacing.h"
 #include "core/libraries/videoout/videoout_error.h"
 #include "imgui/renderer/imgui_core.h"
 #include "video_core/amdgpu/liverpool.h"
@@ -687,13 +688,17 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     // when the limit exceeds the vblank rate does that matter; at or below it the outer
     // vblank-paced flip below already satisfies the limit (and the sub-vblank path stalls the
     // guest on this port, so keep it off there).
-    bool immediate_flips = frame_limit > EmulatorSettings.GetVblankFrequency();
+    const u32 vblank_hz = EmulatorSettings.GetVblankFrequency();
+    bool immediate_flips = frame_limit > vblank_hz;
+    u64 last_flip_vblank = 0;
+    bool flipped_since_limit_change = false;
 
     while (!token.stop_requested()) {
         if (const u32 limit = current_limit(); limit != frame_limit) {
             frame_limit = limit;
             frame_period = limit ? std::chrono::nanoseconds(1000000000 / limit) : std::chrono::nanoseconds(0);
-            immediate_flips = limit > EmulatorSettings.GetVblankFrequency();
+            immediate_flips = limit > vblank_hz;
+            flipped_since_limit_change = false;
             next_flip = std::chrono::steady_clock::now();
             std::printf("VideoOut: frame limit %u FPS\n", limit);
         }
@@ -709,10 +714,19 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         // Check if it's time to take a request.
         auto& vblank_status = main_port.vblank_status;
         const auto now = std::chrono::steady_clock::now();
-        const bool flip_slot = !frame_limit || now >= next_flip;
+        // At integer ratios (e.g. 30 FPS at 60 Hz), use vblank count. A time
+        // comparison at the exact deadline can disagree by a few microseconds
+        // and postpone an otherwise ready flip by an entire tick.
+        const u32 ticks_per_flip = FlipVblankInterval(vblank_hz, frame_limit);
+        const bool flip_slot = ticks_per_flip
+                                   ? CountedFlipSlot(ticks_per_flip, flipped_since_limit_change,
+                                                     last_flip_vblank, vblank_status.count)
+                                   : !frame_limit || now >= next_flip;
         if (flip_slot && vblank_status.count % (main_port.flip_rate + 1) == 0) {
             const auto request = receive_request();
             if (request && frame_limit) {
+                last_flip_vblank = vblank_status.count;
+                flipped_since_limit_change = true;
                 next_flip = std::max(next_flip + frame_period, now - frame_period);
             }
             if (!request) {

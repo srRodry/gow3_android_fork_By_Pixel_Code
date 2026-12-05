@@ -8,6 +8,7 @@
 #include "common/types.h"
 
 #include <functional>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -26,14 +27,14 @@ public:
         return *Common::Singleton<DataBase>::Instance();
     }
 
-    void Open();
+    void Open(std::string_view profile = {});
     void Close();
     [[nodiscard]] bool IsOpened() const {
         return opened;
     }
     void FinishPreload();
-    /// gow3: removes every cached blob (an incompatible cache is rebuilt, not ignored).
-    void Clear();
+    /// Remove files from the current cache directory before publishing a new profile.
+    bool Clear();
 
     bool Save(BlobType type, const std::string& name, std::vector<u8>&& data);
     bool Save(BlobType type, const std::string& name, std::vector<u32>&& data);

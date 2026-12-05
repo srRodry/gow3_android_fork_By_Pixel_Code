@@ -16,9 +16,9 @@ inline bool UseOnDemandPipelines(bool binary_cache, bool supported, bool capture
     return binary_cache && supported && !capture_only;
 }
 
-/// Warm-up threads: one on four cores or fewer, otherwise all but two, at most six.
-inline unsigned WarmupThreadCount(unsigned cores) {
-    return cores <= 4 ? 1u : std::min(cores - 2, 6u);
+/// Background compilation shares cores with live rendering on Android.
+inline unsigned WarmupThreadCount(unsigned cores, bool android = false) {
+    return cores <= 4 ? 1u : std::min(cores - 2, android ? 2u : 6u);
 }
 
 /// Items made on worker threads, handed to the GPU thread a few at a time so that a frame

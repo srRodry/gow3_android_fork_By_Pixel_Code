@@ -26,8 +26,16 @@ int main() {
     assert((published == std::vector<int>{1, 3}));
     assert(queue.Bytes() == 0);
     assert(!queue.CanFit(65ull << 20));
+    assert(queue.TickToFit(65ull << 20) == 0);
+    queue.Push(0x1000, 24ull << 20, 8, 0);
+    queue.Push(0x2000, 24ull << 20, 9, 0);
+    assert(queue.TickToFit(16ull << 20) == 0);
+    assert(queue.TickToFit(17ull << 20) == 8);
+    assert(queue.TickToFit(41ull << 20) == 9);
+    queue.Retire([](auto) { return true; }, [](auto&) {});
     for (int i = 0; i < 64; ++i) queue.Push(0x1000, 1, 6, i);
     assert(!queue.CanFit(1));
+    assert(queue.TickToFit(1) == 6);
     assert(queue.RequiredTick(0x1ff0, 1) == 6);
     assert(queue.RequiredTick(0x3000, 1) == 0);
     queue.Retire([](auto) { return true; }, [](auto&) {});
