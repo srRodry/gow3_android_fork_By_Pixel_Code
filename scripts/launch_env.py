@@ -257,6 +257,13 @@ def derive(game, config, state_path, env, regional_out=None, patches_dir=None, p
             if applied and 'GOW3_COPY_GPU_BUFFERS' not in env:
                 updates['GOW3_COPY_GPU_BUFFERS'] = '1'
                 print('PIXEL_PM4 top_level_snapshot=on', file=sys.stderr)
+        lean_token = ini.get('pixel_lean', '')
+        if not compile_only and re.fullmatch(r'[0-9a-f-]{36}', lean_token):
+            lean_render = graphics['render_resolution'] == '360p'
+            lean_shadows = 'Disable Dynamic Shadows' in names
+            print('PIXEL_LEAN profile={} render360p={} shadows={}'.format(lean_token,
+                'applied' if lean_render else 'unconfirmed', 'off' if lean_shadows else 'on'),
+                file=sys.stderr)
 
     updates.update({'GOW3_GAME_TITLE': identity['title_id'] or 'unknown',
                     'GOW3_GAME_VERSION': identity['app_version'] or 'unknown',

@@ -393,5 +393,11 @@
     <string name="pixel_edge30_changed">Settings changed since the profile was saved.</string>
     <string name="pixel_edge30_saved">Profile saved: 720p / 30 FPS cap. Start the game to confirm.</string>
     <string name="pixel_edge30_confirmed">Last launch confirmed: 720p internal / 30 FPS cap.</string>
+    <string name="pixel_lean_profile">Apply Lean profile: 360p / shadows off</string>
+    <string name="pixel_lean_save_failed">Could not save the Lean profile.</string>
+    <string name="pixel_lean_not_set">Lean profile not set.</string>
+    <string name="pixel_lean_changed">Settings changed since the Lean profile was saved.</string>
+    <string name="pixel_lean_saved">Lean profile saved: 360p / shadows off. Start the game to confirm.</string>
+    <string name="pixel_lean_confirmed">Last launch confirmed: 360p internal / shadows off.</string>
     <string name="pixel_gpu_command_error">The game stopped on a graphics runtime assertion (23). Export logs to help diagnose it.</string>
 </resources>

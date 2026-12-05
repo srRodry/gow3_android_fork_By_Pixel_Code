@@ -356,5 +356,11 @@
     <string name="pixel_edge30_changed">As configurações foram alteradas depois de salvar o perfil.</string>
     <string name="pixel_edge30_saved">Perfil salvo: 720p / limite de 30 FPS. Abra o jogo para confirmar.</string>
     <string name="pixel_edge30_confirmed">Última execução confirmada: 720p interno / limite de 30 FPS.</string>
+    <string name="pixel_lean_profile">Aplicar perfil Lean: 360p / sombras off</string>
+    <string name="pixel_lean_save_failed">Não foi possível salvar o perfil Lean.</string>
+    <string name="pixel_lean_not_set">Perfil Lean não aplicado.</string>
+    <string name="pixel_lean_changed">As configurações foram alteradas depois de salvar o perfil Lean.</string>
+    <string name="pixel_lean_saved">Perfil Lean salvo: 360p / sombras off. Abra o jogo para confirmar.</string>
+    <string name="pixel_lean_confirmed">Última execução confirmada: 360p interno / sombras off.</string>
     <string name="pixel_gpu_command_error">O jogo parou por uma falha interna de gráficos (23). Exporte os logs para o diagnóstico.</string>
 </resources>

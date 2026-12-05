@@ -31,6 +31,13 @@ agora é a **Preview 5 pura**, medida no teste B0 abaixo.
   inalterado. O perfil agora é baseado no default novo da base 3.0.0
   (`fps_limit=60`, `engine_fps=60`, `vsync=0`, controles UB2
   `patch_msaa_1x`/`ub2_texture_lod`).
+- **Botão do perfil Lean no launcher** (novo): na tela inicial, em
+  "VÍDEO E DESEMPENHO", "Aplicar perfil Lean: 360p / sombras off"
+  aplica de uma vez render 360p, `frames_queued=1` e sombras
+  dinâmicas off, gravando o token `pixel_lean` no `gow3.ini` — o
+  mesmo mecanismo do perfil Edge 30 Ultra. O status mostra não
+  aplicado / salvo / alterado / confirmado na próxima abertura (linha
+  `PIXEL_LEAN` no log, verificada por `EdgeProfileStatus`).
 - **Cache de pipelines: sem mudança de código nesta beta.** Na base
   3.0.0 o `PipelineCache::CheckCacheProfile()` já isola cada perfil de
   driver no seu próprio diretório (`profile-<hash xxh3>` de

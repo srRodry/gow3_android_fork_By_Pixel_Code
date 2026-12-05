@@ -72,7 +72,9 @@ internal fun HomeScreen(
     val supportsAot = context.packageName == "com.gow3.android.bionic.ub2"
     var iniValues by remember { mutableStateOf(loadIni(context)) }
     var runtimeConfirmed by remember { mutableStateOf(edgeProfileConfirmed(context, iniValues["pixel_edge30"])) }
+    var leanRuntimeConfirmed by remember { mutableStateOf(leanProfileConfirmed(context, iniValues["pixel_lean"])) }
     var saveFailed by remember { mutableStateOf(false) }
+    var leanSaveFailed by remember { mutableStateOf(false) }
     var gameDir by remember(pkgGeneration) { mutableStateOf(currentGameDir(context)) }
     var updateDir by remember(pkgGeneration) { mutableStateOf(currentUpdateDir(context)) }
 
@@ -84,6 +86,7 @@ internal fun HomeScreen(
                 updateDir = currentUpdateDir(context)
                 iniValues = loadIni(context)
                 runtimeConfirmed = edgeProfileConfirmed(context, iniValues["pixel_edge30"])
+                leanRuntimeConfirmed = leanProfileConfirmed(context, iniValues["pixel_lean"])
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -158,6 +161,32 @@ internal fun HomeScreen(
                 Text(stringResource(profileMessage),
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     color = if (profileSaved && !saveFailed)
+                    LauncherColors.gold else LauncherColors.textMuted, fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium)
+                val leanToken = iniValues["pixel_lean"]
+                val leanSaved = leanToken != null &&
+                    leanProfileSettings.all { (key, value) -> iniValues[key] == value }
+                HomeAction(stringResource(R.string.pixel_lean_profile),
+                    iconRes = R.drawable.ic_tune, enabled = !aotBusy && !pkgInstallBusy) {
+                    val config = gow3IniFile(context)
+                    val updates = leanProfileSettings +
+                        ("pixel_lean" to UUID.randomUUID().toString())
+                    val written = Gow3Ini.write(config, updates)
+                    val saved = Gow3Ini.read(config)
+                    iniValues = loadIni(context)
+                    leanSaveFailed = !written || !updates.all { (key, value) -> saved[key] == value }
+                    if (!leanSaveFailed) leanRuntimeConfirmed = false
+                }
+                val leanMessage = when {
+                    leanSaveFailed -> R.string.pixel_lean_save_failed
+                    !leanSaved && leanToken != null -> R.string.pixel_lean_changed
+                    !leanSaved -> R.string.pixel_lean_not_set
+                    leanRuntimeConfirmed -> R.string.pixel_lean_confirmed
+                    else -> R.string.pixel_lean_saved
+                }
+                Text(stringResource(leanMessage),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = if (leanSaved && !leanSaveFailed)
                     LauncherColors.gold else LauncherColors.textMuted, fontSize = 13.sp,
                     fontWeight = FontWeight.Medium)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -296,5 +325,14 @@ private val edgeProfileSettings = linkedMapOf(
     "fps_limit" to "30", "engine_fps" to "60", "vsync" to "0",
 )
 
+/** Beta Lean: only the settings that differ from the default and survive launch. */
+private val leanProfileSettings = linkedMapOf(
+    "render_resolution" to "360p", "output_res" to "1280x720",
+    "frames_queued" to "1", "disable_dynamic_shadows" to "1",
+)
+
 private fun edgeProfileConfirmed(context: Context, token: String?): Boolean =
     EdgeProfileStatus.confirmed(File(context.filesDir, "gow3port/logs/android-game.log"), token)
+
+private fun leanProfileConfirmed(context: Context, token: String?): Boolean =
+    EdgeProfileStatus.leanConfirmed(File(context.filesDir, "gow3port/logs/android-game.log"), token)

@@ -251,6 +251,13 @@ def derive(game, config, state_path, env, regional_out=None, patches_dir=None, p
             print('PIXEL_EDGE30 profile={} patch720p={} target={}'.format(edge_token,
                 'applied' if applied else 'unconfirmed', fps_env.get('GOW3_FPS_LIMIT', 'unknown')),
                 file=sys.stderr)
+        lean_token = ini.get('pixel_lean', '')
+        if not compile_only and re.fullmatch(r'[0-9a-f-]{36}', lean_token):
+            lean_render = graphics['render_resolution'] == '360p'
+            lean_shadows = 'Disable Dynamic Shadows' in names
+            print('PIXEL_LEAN profile={} render360p={} shadows={}'.format(lean_token,
+                'applied' if lean_render else 'unconfirmed', 'off' if lean_shadows else 'on'),
+                file=sys.stderr)
 
     updates.update({'GOW3_GAME_TITLE': identity['title_id'] or 'unknown',
                     'GOW3_GAME_VERSION': identity['app_version'] or 'unknown',

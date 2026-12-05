@@ -20,6 +20,17 @@ public final class EdgeProfileStatusTest {
             Files.writeString(log, applied + video);
             check(!EdgeProfileStatus.confirmed(log.toFile(), "other-launch-profile"));
             check(EdgeProfileStatus.confirmed(log.toFile(), token));
+
+            // Lean profile: one line carries both runtime facts.
+            var leanApplied = "PIXEL_LEAN profile=" + token + " render360p=applied shadows=off\n";
+            check(!EdgeProfileStatus.leanConfirmed(log.toFile(), token));
+            Files.writeString(log, leanApplied.replace("render360p=applied", "render360p=unconfirmed"));
+            check(!EdgeProfileStatus.leanConfirmed(log.toFile(), token));
+            Files.writeString(log, leanApplied.replace("shadows=off", "shadows=on"));
+            check(!EdgeProfileStatus.leanConfirmed(log.toFile(), token));
+            Files.writeString(log, leanApplied);
+            check(!EdgeProfileStatus.leanConfirmed(log.toFile(), "other-launch-profile"));
+            check(EdgeProfileStatus.leanConfirmed(log.toFile(), token));
         } finally {
             Files.delete(log);
         }

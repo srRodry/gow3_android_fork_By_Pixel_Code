@@ -23,6 +23,11 @@ A/B passa a ser medido contra ela, não contra os números FEX.
   `frames_queued=1`, sombras dinâmicas desligadas
   (`disable_dynamic_shadows=1`). O perfil default (`gow3-default.ini`)
   está inalterado.
+- **Botão do perfil Lean no launcher** (novo): "Aplicar perfil Lean:
+  360p / sombras off" na tela inicial aplica de uma vez render 360p,
+  `frames_queued=1` e sombras dinâmicas off (token `pixel_lean` no
+  `gow3.ini`, mesmo mecanismo do perfil Edge 30 Ultra), com status
+  não aplicado / salvo / alterado / confirmado na próxima abertura.
 - **Cache de pipelines: sem mudança de código nesta beta.** Na base
   3.0.0 o `CheckCacheProfile()` já isola cada perfil de driver no seu
   próprio diretório (`profile-<hash xxh3>`), então trocar de driver não
