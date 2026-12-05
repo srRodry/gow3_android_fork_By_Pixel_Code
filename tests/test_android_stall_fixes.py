@@ -26,6 +26,123 @@ class StallFixTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.compile_and_run(ROOT / "tests" / name)
 
+    def test_release_fence_poll_distinguishes_error_from_signal(self):
+        source = (SHAD / "video_core/renderer_vulkan/vk_swapchain_ahb.cpp").read_text()
+        wait = source[source.index("int WaitSyncFile("):source.index("} // namespace")]
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "test.cpp"
+            src.write_text(r'''
+#include <cassert>
+#include <cerrno>
+#include <poll.h>
+#include <unistd.h>
+''' + wait + r'''
+int main() {
+    int fd[2];
+    assert(pipe(fd) == 0);
+    assert(WaitSyncFile(fd[0], 0) == 0);
+    assert(write(fd[1], "x", 1) == 1);
+    assert(WaitSyncFile(fd[0], 0) == 1);
+    assert(close(fd[1]) == 0);
+    assert(WaitSyncFile(fd[0], 0) < 0);
+    assert(close(fd[0]) == 0);
+    assert(WaitSyncFile(fd[0], 0) < 0);
+}
+''')
+            self.compile_and_run(src)
+
+    def test_shader_cache_preserves_legacy_and_reuses_scoped_profile(self):
+        source = (SHAD / "video_core/renderer_vulkan/vk_pipeline_serialization.cpp").read_text()
+        check = source[source.index("bool PipelineCache::CheckCacheProfile()"):
+                       source.index("void PipelineCache::WarmUp(")]
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "test.cpp"
+            src.write_text(r'''
+#include <cassert>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+#include "shader_recompiler/profile.h"
+#define LOG_INFO(...)
+#define LOG_WARNING(...)
+struct {
+    bool IsPipelineCacheEnabled() const { return true; }
+} EmulatorSettings;
+namespace fmt {
+std::string format(const char*, u64 hash) { return "profile-" + std::to_string(hash); }
+}
+u64 XXH3_64bits(const void* data, size_t len) {
+    const auto* bytes = static_cast<const u8*>(data);
+    u64 hash = 0;
+    for (size_t i = 0; i < len; ++i) hash = 31 * hash + bytes[i];
+    return hash;
+}
+namespace Storage {
+enum class BlobType { ShaderProfile };
+struct DataBase {
+    static DataBase& Instance() { static DataBase db; return db; }
+    void Open(std::string name = {}) {
+        assert(!opened);
+        opened = true;
+        selected = std::move(name);
+    }
+    void Close() { opened = false; }
+    bool IsOpened() const { return opened; }
+    bool ConcurrentReads() const { return true; }
+    bool Clear() { entries[selected].clear(); return true; }
+    void FinishPreload() {}
+    void Load(BlobType, const char*, std::vector<u8>& result) { result = entries[selected]; }
+    bool Save(BlobType, const char*, std::vector<u8> data) {
+        if (fail_write) return false;
+        entries[selected] = std::move(data);
+        return true;
+    }
+    bool opened = false;
+    bool fail_write = false;
+    std::string selected;
+    std::map<std::string, std::vector<u8>> entries;
+};
+}
+struct PipelineCache {
+    Shader::Profile profile;
+    bool CheckCacheProfile();
+};
+''' + check + r'''
+int main() {
+    auto& db = Storage::DataBase::Instance();
+    PipelineCache a{};
+    PipelineCache b{};
+    b.profile.supports_shader_stencil_export = true;
+    assert(a.profile.CacheKeyFields() != b.profile.CacheKeyFields());
+
+    auto& legacy = db.entries[""];
+    legacy.resize(sizeof(a.profile));
+    std::memcpy(legacy.data(), &a.profile, sizeof(a.profile));
+    const auto legacy_before = legacy;
+    assert(a.CheckCacheProfile() && db.selected.empty());
+    db.Close();
+    assert(!b.CheckCacheProfile() && !db.selected.empty());
+    const auto b_key = db.selected;
+    assert(legacy == legacy_before);
+    db.Close();
+    assert(a.CheckCacheProfile() && db.selected.empty());
+    db.Close();
+    assert(b.CheckCacheProfile() && db.selected == b_key);
+    db.Close();
+
+    db.entries[b_key] = {0};
+    db.fail_write = true;
+    assert(!b.CheckCacheProfile());
+    assert(!db.IsOpened() && legacy == legacy_before);
+    db.fail_write = false;
+    assert(!b.CheckCacheProfile() && db.IsOpened());
+    db.Close();
+    assert(b.CheckCacheProfile() && db.selected == b_key);
+}
+''')
+            self.compile_and_run(src)
+
     def test_vblank_count_and_pipeline_io_shutdown(self):
         cache = (SHAD / "video_core/cache_storage.cpp").read_text()
         worker = cache[cache.index("void ProcessIO("):cache.index("constexpr std::string GetBlob")]

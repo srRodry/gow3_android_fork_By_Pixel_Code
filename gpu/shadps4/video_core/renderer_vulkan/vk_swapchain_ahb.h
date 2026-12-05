@@ -99,7 +99,7 @@ private:
     void HandleRelease(Gow3Present::Release& release);
     void PeerGone() const;
     int ExportPresentReady();
-    void ImportAcquire(u32 index);
+    bool ImportAcquire(u32 index);
 
 private:
     const Instance& instance;

@@ -70,7 +70,7 @@ constexpr std::string GetBlobFileExtension(BlobType type) {
     }
 }
 
-void DataBase::Open() {
+void DataBase::Open(std::string_view profile) {
     if (opened) {
         return;
     }
@@ -98,8 +98,15 @@ void DataBase::Open() {
         }
     } else {
         cache_path = GetUserPath(PathType::CacheDir) / game_info.GameSerial();
-        if (!std::filesystem::exists(cache_path)) {
-            std::filesystem::create_directories(cache_path);
+        if (!profile.empty()) {
+            cache_path /= std::filesystem::path{profile};
+        }
+        std::error_code error;
+        std::filesystem::create_directories(cache_path, error);
+        if (error) {
+            LOG_WARNING(Render, "Cannot open pipeline cache {}: {}", cache_path.string(),
+                        error.message());
+            return;
         }
     }
 
@@ -297,18 +304,30 @@ void DataBase::ForEachBlob(BlobType type, const std::function<void(std::vector<u
     }
 }
 
-void DataBase::Clear() {
+bool DataBase::Clear() {
     if (!opened || EmulatorSettings.IsPipelineCacheArchived()) {
-        return;
+        return false;
     }
     std::error_code ec;
     u64 removed = 0;
-    for (const auto& entry : std::filesystem::directory_iterator(cache_path, ec)) {
-        if (entry.is_regular_file(ec) && std::filesystem::remove(entry.path(), ec)) {
+    const std::filesystem::directory_iterator end;
+    for (std::filesystem::directory_iterator it(cache_path, ec); !ec && it != end;
+         it.increment(ec)) {
+        if (it->is_regular_file(ec) && std::filesystem::remove(it->path(), ec)) {
             ++removed;
         }
+        if (ec) {
+            break;
+        }
     }
-    LOG_WARNING(Render, "Pipeline cache cleared ({} files): it is rebuilt for this build", removed);
+    if (ec) {
+        LOG_WARNING(Render, "Cannot clear pipeline cache {}: {}", cache_path.string(), ec.message());
+        return false;
+    }
+    if (removed != 0) {
+        LOG_WARNING(Render, "Pipeline cache cleared ({} files)", removed);
+    }
+    return true;
 }
 
 void DataBase::FinishPreload() {

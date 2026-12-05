@@ -213,6 +213,12 @@ O comparador usa as janelas do log após descartar a primeira. O p99 apresentado
 é a mediana dos p99s por janela. Os tempos registrados são do flip e do trabalho
 instrumentado da GPU. A taxa física do painel precisa ser verificada no Android.
 
+O cache existente é reaproveitado quando o perfil de shaders é compatível. Se
+o perfil mudar, o runtime usa um diretório separado, preservando o cache
+anterior para quando o perfil voltar a ser usado. Com `perf_capture=1`, o
+relatório `Wait profile` registra as esperas por buffers em `AHB release queue`
+e as esperas de fence feitas pela CPU em `AHB release fence`.
+
 | Janela de 15 min | Comparação proposta |
 | --- | --- |
 | Shaders | Faça uma execução com cache frio, encerre normalmente e repita a cena com cache quente. Compare recompilações e as esperas de captura, workers e pipeline. |
