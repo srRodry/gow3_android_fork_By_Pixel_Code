@@ -12,15 +12,22 @@ STALL = re.compile(
     r"Stall: ([0-9.]+) ms frame; waits: readback ([0-9.]+) ms, GPU ticks ([0-9.]+) ms, "
     r"recorder ([0-9.]+) ms, host copies ([0-9.]+) ms; \d+ compiles ([0-9.]+) ms; GC ([0-9.]+) ms"
 )
+GPU = re.compile(r"GPU profile: ([0-9.]+) ms/frame over \d+ frames")
+READBACK = re.compile(r"Readback profile: queued (\d+), completed \d+, demand/budget waits (\d+), "
+                      r"canceled \d+, pending [0-9.]+ MiB, peak ([0-9.]+) MiB")
 STAGES = ("readback", "GPU ticks", "recorder", "host copies", "shader/pipeline", "GC")
 
 
 def summarize(path, skip):
-    windows, stalls = [], []
+    windows, stalls, gpu, readbacks = [], [], [], []
     latest = None
     with path.open(errors="replace") as log:
         for line in log:
-            if match := FRAME.search(line):
+            if match := GPU.search(line):
+                gpu.append(float(match[1]))
+            elif match := READBACK.search(line):
+                readbacks.append(tuple(map(float, match.groups())))
+            elif match := FRAME.search(line):
                 latest = tuple(map(float, match.groups()))
             elif latest is not None and (match := PACING.search(line)):
                 windows.append((*latest, *map(float, match.groups()), stalls))
@@ -46,6 +53,8 @@ def summarize(path, skip):
         "p99_ms": median(w[4] for w in windows),
         "worst_ms": max(w[1] for w in windows),
         "leaders": leaders,
+        "gpu": gpu[skip:],
+        "readbacks": readbacks[skip:],
     }
 
 
@@ -54,7 +63,10 @@ def main():
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--skip-windows", type=int, default=1, help="discard startup windows per log")
+    parser.add_argument("--target-fps", type=int, default=30)
     args = parser.parse_args()
+    if args.target_fps <= 0:
+        parser.error("--target-fps must be positive")
     if args.skip_windows < 0:
         parser.error("--skip-windows must be nonnegative")
     try:
@@ -67,6 +79,15 @@ def main():
         print(f"{label}: {run['windows']} windows at {next(iter(run['hz']))} Hz vblank, "
               f"{run['fps']:.2f} FPS, median {run['median_ms']:.2f} ms, "
               f"p99 {run['p99_ms']:.2f} ms, worst {run['worst_ms']:.2f} ms")
+        if run["gpu"]:
+            gpu_ms = median(run["gpu"])
+            budget = 1000 / args.target_fps
+            print(f"  GPU profile ({len(run['gpu'])} windows): {gpu_ms:.2f} ms/frame, "
+                  f"{budget - gpu_ms:+.2f} ms vs {args.target_fps} FPS budget")
+        if run["readbacks"]:
+            print(f"  Readbacks ({len(run['readbacks'])} windows): "
+                  f"median {median(row[1] for row in run['readbacks']):.1f} demand/budget waits/window, "
+                  f"peak {max(row[2] for row in run['readbacks']):.2f} MiB")
         if run["leaders"]:
             counts = ", ".join(f"{name}={count}" for name, count in run["leaders"].most_common())
             print(f"  Largest reported component per logged stall: {counts}")

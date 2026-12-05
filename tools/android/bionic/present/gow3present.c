@@ -81,6 +81,7 @@ static struct {
     void (*txn_delete)(ASurfaceTransaction*);
     void (*txn_apply)(ASurfaceTransaction*);
     void (*set_buffer)(ASurfaceTransaction*, ASurfaceControl*, AHardwareBuffer*, int);
+    void (*set_frame_rate)(ASurfaceTransaction*, ASurfaceControl*, float, int8_t);
     void (*set_geometry)(ASurfaceTransaction*, ASurfaceControl*, const ARect*, const ARect*, int32_t);
     void (*set_visibility)(ASurfaceTransaction*, ASurfaceControl*, int8_t);
     void (*set_transparency)(ASurfaceTransaction*, ASurfaceControl*, int8_t);
@@ -95,6 +96,7 @@ static struct {
 static void load_api(void) {
     void* lib = dlopen("libandroid.so", RTLD_NOW);
     if (!lib) return;
+    *(void**)&api.set_frame_rate = dlsym(lib, "ASurfaceTransaction_setFrameRate");
     *(void**)&api.set_on_commit = dlsym(lib, "ASurfaceTransaction_setOnCommit"); /* optional */
 #define SYM(field, name) if (!(*(void**)&api.field = dlsym(lib, name))) return
     SYM(create_from_window, "ASurfaceControl_createFromWindow");
@@ -118,6 +120,7 @@ typedef struct {
     uint32_t generation, index, width, height;
     uint64_t frame;
     int fence; /* acquire fence, owned here; -1 none */
+    uint32_t fps_hint;
 } Queued;
 
 static struct {
@@ -131,6 +134,7 @@ static struct {
     ANativeWindow* window;
     ASurfaceControl* sc;
     Gow3PresentGeometry geometry;
+    uint32_t fps_hint;
     int last_set; /* buffer index of the newest transaction, -1 none */
     /* FIFO mode (the connection's HELLO flags): frames wait in queue[] while a transaction is
      * outstanding. inflight is the id (txn_seq) of the newest transaction not yet completed, 0 none;
@@ -270,7 +274,7 @@ static void on_commit(void* ctx_, ASurfaceTransactionStats* stats) {
 /* Hands one frame to SurfaceFlinger: a transaction with the buffer, the fit-to-window geometry and
  * the acquire fence (taken). Needs S.sc and the API; the frame's buffer is checked by the callers. */
 static void show_frame(uint32_t generation, uint32_t index, uint64_t frame, uint32_t width, uint32_t height,
-                       int acquire_fd) {
+                       uint32_t fps_hint, int acquire_fd) {
     DoneCtx* ctx = malloc(sizeof *ctx);
     if (!ctx) { send_release(generation, index, frame, acquire_fd); return; }
     ASurfaceTransaction* t = api.txn_create();
@@ -311,6 +315,12 @@ static void show_frame(uint32_t generation, uint32_t index, uint64_t frame, uint
     }
     api.set_on_complete(t, ctx, on_complete);
     if (commit) api.set_on_commit(t, commit, on_commit);
+    if (fps_hint != 30 && fps_hint != 60 && fps_hint != 120 && fps_hint != 240) fps_hint = 0;
+    if (api.set_frame_rate && ((!S.geometry.valid && fps_hint) || S.fps_hint != fps_hint)) {
+        api.set_frame_rate(t, S.sc, (float)fps_hint, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+        LOGI("display frame rate hint: %u FPS (0 = automatic)", fps_hint);
+    }
+    S.fps_hint = fps_hint;
     if (S.fifo) S.inflight = ctx->seq;
     api.txn_apply(t);
     api.txn_delete(t);
@@ -329,7 +339,7 @@ static void pump_queue(void) {
             send_release(q.generation, q.index, q.frame, q.fence); /* cannot be shown: give it back */
             continue;
         }
-        show_frame(q.generation, q.index, q.frame, q.width, q.height, q.fence); /* sets S.inflight: the loop ends */
+        show_frame(q.generation, q.index, q.frame, q.width, q.height, q.fps_hint, q.fence); /* sets S.inflight: the loop ends */
     }
 }
 
@@ -372,7 +382,7 @@ static void set_fifo(int fifo) {
                 !S.bufs[newest.index])
                 send_release(newest.generation, newest.index, newest.frame, newest.fence);
             else
-                show_frame(newest.generation, newest.index, newest.frame, newest.width, newest.height, newest.fence);
+                show_frame(newest.generation, newest.index, newest.frame, newest.width, newest.height, newest.fps_hint, newest.fence);
         }
     } else {
         warn_fifo_without_commit();
@@ -393,7 +403,7 @@ static void present_frame(const gow3_present_msg* m, int acquire_fd) {
         return;
     }
     if (!S.fifo) {
-        show_frame(m->generation, m->index, m->frame, m->width, m->height, acquire_fd);
+        show_frame(m->generation, m->index, m->frame, m->width, m->height, m->count, acquire_fd);
         return;
     }
     if (S.queue_len == GOW3_PRESENT_MAX_BUFFERS) {
@@ -412,6 +422,7 @@ static void present_frame(const gow3_present_msg* m, int acquire_fd) {
     S.queue[tail].height = m->height;
     S.queue[tail].frame = m->frame;
     S.queue[tail].fence = acquire_fd;
+    S.queue[tail].fps_hint = m->count;
     S.queue_len++;
     pump_queue();
 }

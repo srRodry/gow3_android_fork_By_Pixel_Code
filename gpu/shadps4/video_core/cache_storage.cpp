@@ -18,11 +18,10 @@
 #include <future>
 #include <mutex>
 #include <queue>
+#include <utility>
 
 namespace {
 
-std::mutex submit_mutex{};
-u32 num_requests{};
 std::condition_variable_any request_cv{};
 std::queue<std::packaged_task<void()>> req_queue{};
 std::mutex m_request{};
@@ -37,34 +36,18 @@ namespace Storage {
 void ProcessIO(const std::stop_token& stoken) {
     Common::SetCurrentThreadName("shadPS4:PipelineCacheIO");
 
-    while (!stoken.stop_requested()) {
+    for (;;) {
+        std::packaged_task<void()> request;
         {
-            std::unique_lock lk{submit_mutex};
-            Common::CondvarWait(request_cv, lk, stoken, [&] { return num_requests; });
-        }
-
-        if (stoken.stop_requested()) {
-            break;
-        }
-
-        while (num_requests) {
-            std::packaged_task<void()> request{};
-            {
-                std::scoped_lock lock{m_request};
-                if (req_queue.empty()) {
-                    continue;
-                }
-                request = std::move(req_queue.front());
-                req_queue.pop();
+            std::unique_lock lock{m_request};
+            Common::CondvarWait(request_cv, lock, stoken, [] { return !req_queue.empty(); });
+            if (req_queue.empty()) {
+                return; // Stop requested and all queued cache writes have completed.
             }
-
-            if (request.valid()) {
-                request();
-                request.get_future().wait();
-            }
-
-            --num_requests;
+            request = std::move(req_queue.front());
+            req_queue.pop();
         }
+        request();
     }
 }
 
@@ -97,6 +80,7 @@ void DataBase::Open() {
     using namespace Common::FS;
     if (EmulatorSettings.IsPipelineCacheArchived()) {
         mz_zip_zero_struct(&zip_ar);
+        ar_is_read_only = true;
 
         cache_path = GetUserPath(PathType::CacheDir) /
                      std::filesystem::path{game_info.GameSerial()}.replace_extension(".zip");
@@ -107,7 +91,10 @@ void DataBase::Open() {
             LOG_INFO(Render, "Cache archive {} is not found or archive is corrupted",
                      cache_path.string().c_str());
             mz_zip_reader_end(&zip_ar);
-            mz_zip_writer_init_file(&zip_ar, cache_path.string().c_str(), 0);
+            if (!mz_zip_writer_init_file(&zip_ar, cache_path.string().c_str(), 0)) {
+                return;
+            }
+            ar_is_read_only = false;
         }
     } else {
         cache_path = GetUserPath(PathType::CacheDir) / game_info.GameSerial();
@@ -129,8 +116,12 @@ void DataBase::Close() {
     io_worker.join();
 
     if (EmulatorSettings.IsPipelineCacheArchived()) {
-        mz_zip_writer_finalize_archive(&zip_ar);
-        mz_zip_writer_end(&zip_ar);
+        if (ar_is_read_only) {
+            mz_zip_reader_end(&zip_ar);
+        } else {
+            mz_zip_writer_finalize_archive(&zip_ar);
+            mz_zip_writer_end(&zip_ar);
+        }
     }
 
     opened = false;
@@ -140,20 +131,21 @@ void DataBase::Close() {
 template <typename T>
 bool WriteVector(const BlobType type, std::filesystem::path&& path_, std::vector<T>&& v) {
     {
-        auto request = std::packaged_task<void()>{[=]() {
+        auto request = std::packaged_task<void()>{[type, path_ = std::move(path_), v = std::move(v)] {
             auto path{path_};
             path.replace_extension(GetBlobFileExtension(type));
             if (EmulatorSettings.IsPipelineCacheArchived()) {
-                ASSERT_MSG(!ar_is_read_only,
-                           "The archive is read-only. Did you forget to call `FinishPreload`?");
+                if (ar_is_read_only) {
+                    LOG_ERROR(Render, "Cannot save {}: pipeline cache archive is read-only", path);
+                    return;
+                }
                 if (!mz_zip_writer_add_mem(&zip_ar, path.string().c_str(), v.data(),
                                            v.size() * sizeof(T), MZ_BEST_COMPRESSION)) {
                     LOG_ERROR(Render, "Failed to add {} to the archive", path.string().c_str());
                 }
             } else {
-                // gow3: write beside and rename into place, so a game that ends during the
-                // write (the queue is not drained at exit) never leaves a truncated blob that
-                // the next start would load.
+                // Write beside the destination and rename so even process death during
+                // the write leaves the old blob intact.
                 using namespace Common::FS;
                 auto temp{path};
                 temp += ".tmp";
@@ -171,8 +163,6 @@ bool WriteVector(const BlobType type, std::filesystem::path&& path_, std::vector
         req_queue.emplace(std::move(request));
     }
 
-    std::scoped_lock lk{submit_mutex};
-    ++num_requests;
     request_cv.notify_one();
     return true;
 }
@@ -312,8 +302,10 @@ void DataBase::Clear() {
 }
 
 void DataBase::FinishPreload() {
-    if (EmulatorSettings.IsPipelineCacheArchived()) {
-        mz_zip_writer_init_from_reader(&zip_ar, cache_path.string().c_str());
+    if (EmulatorSettings.IsPipelineCacheArchived() && ar_is_read_only) {
+        if (!mz_zip_writer_init_from_reader(&zip_ar, cache_path.string().c_str())) {
+            return;
+        }
         ar_is_read_only = false;
     }
 }

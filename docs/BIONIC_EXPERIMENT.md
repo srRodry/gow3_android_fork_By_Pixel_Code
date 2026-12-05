@@ -196,3 +196,28 @@ Driver: Mesa/StevenMXZ e contribuidores; fontes/receita em
 https://github.com/StevenMXZ/Adreno-Tools-Drivers/tree/v37 e patches adicionais em
 https://github.com/WinNative-Emu/Drivers/tree/main/patches . O pacote inclui avisos e links de origem em `gow3port/licenses/BIONIC-NOTICE.txt`;
 o manifesto do driver identifica os binários exatos.
+
+## Comparar travadas no aparelho
+
+Use uma execução por log, com a mesma versão do jogo, driver, cena e condição
+térmica. Para registrar tempos de quadro e de GPU, adicione `perf_capture=1`
+ao `gow3.ini` antes de iniciar o runtime Bionic e exporte o log após a cena.
+A coleta tem custo. Mantenha-a igual nos dois lados da comparação e desligue-a
+no uso normal.
+
+```sh
+python3 tools/compare_frame_logs.py anterior.log candidato.log --target-fps 30
+```
+
+O comparador usa as janelas do log após descartar a primeira. O p99 apresentado
+é a mediana dos p99s por janela. Os tempos registrados são do flip e do trabalho
+instrumentado da GPU. A taxa física do painel precisa ser verificada no Android.
+
+| Janela de 15 min | Comparação proposta |
+| --- | --- |
+| Shaders | Faça uma execução com cache frio, encerre normalmente e repita a cena com cache quente. Compare recompilações e as esperas de captura, workers e pipeline. |
+| Quadros de 50 ms | Rode a 30 FPS com vblank de 60 Hz e compare p99 e a incidência de intervalos de 49–50 ms. |
+| Margem de GPU | Compare 720p e 540p com o mesmo cap de 30 FPS. Confira no log que o patch de resolução foi aplicado e quanto do orçamento de 33,3 ms a GPU usa. |
+| Helper de texturas | Compare `texture_helper=0` e `texture_helper=1` no `gow3.ini`, reiniciando o runtime. Compare binds, esperas e p99, pois o helper também disputa CPU. |
+| Pacing de tela | Mantenha FIFO e observe as gerações AHB e a taxa física antes e depois da mesma cena. A dica de FPS é uma solicitação ao Android. |
+| Readback | Compare o pico pendente, as esperas de orçamento e os tempos em `texture_cache.cpp`. Confirme a cena e as texturas antes de concluir o teste. |

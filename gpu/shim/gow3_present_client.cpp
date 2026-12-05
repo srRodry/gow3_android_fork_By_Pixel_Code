@@ -192,7 +192,7 @@ bool Client::SendBuffer(u32 generation, u32 index, u32 width, u32 height, u32 fo
 }
 
 bool Client::SendFrame(u32 generation, u32 index, u64 frame, u32 width, u32 height,
-                       int acquire_fd) {
+                       u32 fps_hint, int acquire_fd) {
     if (fd < 0) {
         return false;
     }
@@ -202,6 +202,7 @@ bool Client::SendFrame(u32 generation, u32 index, u64 frame, u32 width, u32 heig
     msg.frame = frame;
     msg.width = width;
     msg.height = height;
+    msg.count = fps_hint;
     std::scoped_lock lock{send_mutex};
     return SendRaw(&msg, acquire_fd);
 }

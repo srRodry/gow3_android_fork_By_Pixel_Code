@@ -1065,7 +1065,12 @@ bool PipelineCache::StartBackgroundWarmUp() {
     background = new BackgroundWarmup;
     auto& warm = *background;
     warm.started = std::chrono::steady_clock::now();
-    warm.threads = WarmupThreadCount(std::max(1u, std::thread::hardware_concurrency()));
+#ifdef __ANDROID__
+    constexpr bool android = true;
+#else
+    const bool android = std::getenv("GOW3_ANDROID_PORT") != nullptr;
+#endif
+    warm.threads = WarmupThreadCount(std::max(1u, std::thread::hardware_concurrency()), android);
     warm.pool = std::make_unique<WarmupPool>(warm.threads, true);
     // The first job reads the whole store; with one thread the builds queue behind it.
     warm.pool->Push([this, &warm] {

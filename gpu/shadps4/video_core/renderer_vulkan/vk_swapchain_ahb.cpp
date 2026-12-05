@@ -402,7 +402,8 @@ bool Swapchain::Present() {
     const int fence_fd = ExportPresentReady();
     ++frame_counter;
     if (client.Connected()) {
-        if (!client.SendFrame(generation, image_index, frame_counter, width, height, fence_fd)) {
+        if (!client.SendFrame(generation, image_index, frame_counter, width, height,
+                              u32(Gow3Settings::Get().fps_limit.load()), fence_fd)) {
             PeerGone();
         }
         // The buffer is the app's until its release.
