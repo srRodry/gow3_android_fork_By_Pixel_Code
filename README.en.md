@@ -1,6 +1,6 @@
 # God of War III — Pixel Code · Bionic
 
-**Version: 3.0.0 Pixel Preview 4 · ARM64 AOT**
+**Version: 3.0.1-beta-lean · ARM64 AOT**
 
 [Português (Brasil)](README.md) | **English**
 

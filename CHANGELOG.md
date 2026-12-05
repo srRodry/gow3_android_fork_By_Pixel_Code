@@ -1,5 +1,71 @@
 # Changelog
 
+## 3.0.1-beta-lean — Beta Lean 0.2 (rebase na base 3.0.0 nativa ARM)
+
+Rebase da Beta Lean 0.1 para a base correta: `c396a02` (tag
+`v3.0.0-pixel-preview.5`, Preview 5, Daedalus Bionic 3.0.0 nativa ARM,
+sem FEX). A 0.1 foi construída sobre a linha antiga com FEX
+(`c09b82f`, `versionName` 2.1.6-daedalus.4) e media a versão errada —
+o artefato da run 47453452780 foi descartado para o teste. Detalhes em
+`docs/BETA_LEAN_0.1.md`.
+
+Baseline antiga (linha FEX, **não comparável** com a base nativa):
+FPS médio **26,6**; GPU **37,27 ms/frame**; **446 stalls**. A baseline
+válida agora é a Preview 5 pura (teste B0) — o critério de sucesso do
+A/B passa a ser medido contra ela, não contra os números FEX.
+
+### O que muda
+
+- **Perfil Beta Lean** (`tools/android/config/gow3-lean-beta.ini`, opt-in):
+  agora baseado no default novo da base 3.0.0 (`fps_limit=60`,
+  `engine_fps=60`, `vsync=0`, controles UB2): render interno 640×360
+  com saída 720p (FSR 3 Performance como valor-alvo, `preset=3`),
+  `frames_queued=1`, sombras dinâmicas desligadas
+  (`disable_dynamic_shadows=1`). O perfil default (`gow3-default.ini`)
+  está inalterado.
+- **Cache de pipelines: sem mudança de código nesta beta.** Na base
+  3.0.0 o `CheckCacheProfile()` já isola cada perfil de driver no seu
+  próprio diretório (`profile-<hash xxh3>`), então trocar de driver não
+  apaga mais o cache aquecido — o `Clear()` só limpa o diretório do
+  perfil cujo blob interno está danificado. O patch de preservação da
+  0.1 (`ArchiveIncompatible`, que renomeava a loja para
+  `<serial>.incompatible-<hash>`) **não foi portado** porque o problema
+  que ele resolvia não existe mais nesta base.
+- **Fix do submódulo dxbc** (`tools/android/build/build_lsfg.sh`):
+  o LSFG continua sendo construído pelo `android-dev-apk` e o clone
+  ainda usava `--recurse-submodules`; como o `PancakeTAS/dxbc` foi
+  apagado (404), o submódulo passa a apontar para `GameNative/dxbc`
+  (mesmo commit fixado pelo lsfg-vk v1.0.0).
+
+### Não muda (políticas congeladas)
+
+- `versionName`/`versionCode` no `build.gradle.kts`: inalterados — os
+  testes do repo afirmam os valores (`test_gow3_dual_release.py`,
+  `test_android_release_2_1_7.py`). O APK dev (`android-dev-apk`)
+  exibe `2.1.8`; a rota nativa (Preview 5) exibe
+  `3.0.0 Pixel Preview 5`. O beta se distingue pela branch
+  `beta/lean-gpu-0.2` e pelo commit, não pela versão exibida no app.
+- Trava do FSR 3 no Android: continua — `scripts/launch_env.py`
+  reescreve `upscaler=off` + `preset=0` (salvo `off`/`gsr2`) e o
+  `run-gow3.sh` exporta `GOW3_UPSCALER=none`. O Lean efetivo continua
+  sendo render 360p + sombras off + `frames_queued=1`.
+
+### Riscos conhecidos
+
+- Beta experimental: pode haver regressão de FPS, stalls piores,
+  artefatos gráficos ou crashes. Ver `docs/BETA_LEAN_0.1.md`.
+- **Rota de build da beta nativa ainda não decidida:** o
+  `android-dev-apk` constrói o APK FEX (sem flags Bionic); a rota
+  nativa é o `pixel-native-3.yml`, amarrado à branch
+  `research/edge30-native-3` e à tag Preview 5. A tag/release da 0.2
+  depende dessa decisão — ver `docs/BETA_LEAN_0.1.md`.
+
+### Como testar
+
+Ver `docs/BETA_LEAN_0.1.md` (plano de teste A/B). B0 agora é a Preview
+5 pura; o critério de sucesso é medido contra a baseline medida no B0,
+não contra os números FEX antigos.
+
 Linux support on top of the upstream Windows-focused port. See `docs/LINUX.md` for the details
 and the commits for the exact changes.
 
