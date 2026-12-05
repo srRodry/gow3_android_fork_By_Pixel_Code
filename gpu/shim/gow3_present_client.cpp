@@ -211,22 +211,25 @@ int Client::WaitRelease(Release& out, int timeout_ms) {
         return -1;
     }
     for (;;) {
-        pollfd pfd{fd, POLLIN, 0};
-        const int ready = poll(&pfd, 1, timeout_ms);
-        if (ready < 0 && errno == EINTR) {
-            continue;
-        }
-        if (ready == 0) {
-            return 0;
-        }
-        if (ready < 0) {
-            std::printf("Present: poll: %s\n", std::strerror(errno));
-            return -1;
+        if (timeout_ms != 0) {
+            pollfd pfd{fd, POLLIN, 0};
+            const int ready = poll(&pfd, 1, timeout_ms);
+            if (ready < 0 && errno == EINTR) {
+                continue;
+            }
+            if (ready == 0) {
+                return 0;
+            }
+            if (ready < 0) {
+                std::printf("Present: poll: %s\n", std::strerror(errno));
+                return -1;
+            }
         }
         gow3_present_msg msg;
         int received_fd = -1;
         const int result = gow3_present_recv(fd, &msg, &received_fd, MSG_DONTWAIT);
-        if (result == -EAGAIN) {
+        if (result == -EAGAIN || result == -EWOULDBLOCK) {
+            if (timeout_ms == 0) return 0;
             continue;
         }
         if (result != 0) {

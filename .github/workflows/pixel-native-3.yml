@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 100
     env:
       GOW3_JOBS: '3'
-      APK: God-of-War-III-Pixel-Code-3.0.0-preview.4-arm64.apk
+      APK: God-of-War-III-Pixel-Code-3.0.0-preview.5-arm64.apk
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,7 +31,7 @@ jobs:
           packages: 'platforms;android-37.0 build-tools;36.0.0 ndk;29.0.14206865'
       - name: Validate the native launch path, FPS controls and scheduler
         run: |
-          for pattern in test_gow3_dual_release test_gow3_release_ui test_gow3_fps_policy test_ub2_aot_local test_ub2_aot_launcher_gate test_ub2_native_only test_ub2_regional_patches test_android_round3_gpu test_pixel_edge30_hotfix test_pixel_preview3; do
+          for pattern in test_gow3_dual_release test_gow3_release_ui test_gow3_fps_policy test_ub2_aot_local test_ub2_aot_launcher_gate test_ub2_native_only test_ub2_regional_patches test_android_round3_gpu test_android_stall_fixes test_pixel_edge30_hotfix test_pixel_preview3; do
             python3 -m unittest discover -s tests -p "$pattern.py" || exit
           done
           cc -std=c11 -Wall -Wextra -Werror -Itools/android/bionic/present tests/test_gow3_present_pacing.c -o /tmp/gow3-present-pacing
@@ -82,11 +82,11 @@ jobs:
           "$bt/apksigner" verify --verbose --print-certs "out/pixel-delivery/$APK" | tee "$RUNNER_TEMP/pixel-signing.txt"
           grep -Fx 'Signer #1 certificate SHA-256 digest: 347ab2dc83a7291a28d920cdc937ca6812d0bd8db9964085c004b52cc2228cff' "$RUNNER_TEMP/pixel-signing.txt"
           "$bt/zipalign" -P 16 -c 4 "out/pixel-delivery/$APK"
-          python3 tools/android/bionic/validate_apk.py "out/pixel-delivery/$APK" --aapt "$bt/aapt" --dual-release --pixel-preview4
+          python3 tools/android/bionic/validate_apk.py "out/pixel-delivery/$APK" --aapt "$bt/aapt" --dual-release --pixel-preview5
           (cd out/pixel-delivery && sha256sum "$APK" > "$APK.sha256")
       - uses: actions/upload-artifact@v4
         with:
-          name: GoW3-Pixel-Code-native-3.0.0-preview4-arm64
+          name: GoW3-Pixel-Code-native-3.0.0-preview5-arm64
           path: out/pixel-delivery/
           if-no-files-found: error
   publish:
@@ -98,7 +98,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: GoW3-Pixel-Code-native-3.0.0-preview4-arm64
+          name: GoW3-Pixel-Code-native-3.0.0-preview5-arm64
           path: delivery
       - name: Publish validated APK as a prerelease
         env:
@@ -106,11 +106,11 @@ jobs:
         run: |
           set -euo pipefail
           (cd delivery && sha256sum -c -- *.sha256)
-          tag=v3.0.0-pixel-preview.4
+          tag=v3.0.0-pixel-preview.5
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $tag already exists; refusing to overwrite a published APK."
             exit 1
           fi
           gh release create "$tag" delivery/*.apk delivery/*.sha256 --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --prerelease --title 'GOW III Pixel Code · 3.0.0 ARM64 Preview 4' \
-            --notes 'Atualização da Preview 3 com a mesma assinatura. Consultas de memória Vulkan agrupadas; fila de leitura com menos consultas ao driver; limpeza sem espera em texturas que serão mantidas. O perfil do Edge recomenda blocos de 128 MiB quando não houve escolha anterior. 720p e sombras preservados. Ganhos e estabilidade a validar no aparelho, sem confundir Bloodframe com FPS reais.'
+            --target "$GITHUB_SHA" --prerelease --title 'GOW III Pixel Code · 3.0.0 ARM64 Preview 5' \
+            --notes 'Preview 5 ARM64 com a assinatura da Preview 4. O renderizador Snapdragon preserva caches por perfil de shaders, reduz a concorrência da compilação em segundo plano, reduz esperas por readbacks e evita consultas redundantes na apresentação. O runtime recria buffers se o fence de liberação falhar. A rota Mali continua usando o runtime separado. FPS e estabilidade precisam de medição em aparelho.'

@@ -31,8 +31,8 @@ android {
                 versionName = "3.0.0 - Bionic"
                 manifestPlaceholders["appLabel"] = "God of War III — Daedalus Fork"
                 if (providers.gradleProperty("gow3PixelPreview3").orNull == "true") {
-                    versionCode = 2010842
-                    versionName = "3.0.0 Pixel Preview 4"
+                    versionCode = 2010843
+                    versionName = "3.0.0 Pixel Preview 5"
                     manifestPlaceholders["appLabel"] = "God of War III — Pixel Code"
                 }
             }

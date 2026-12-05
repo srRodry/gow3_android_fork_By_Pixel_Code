@@ -8,6 +8,7 @@
 #include "common/types.h"
 
 #include <functional>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -26,14 +27,14 @@ public:
         return *Common::Singleton<DataBase>::Instance();
     }
 
-    void Open(u8 uniform_buffer_level = 0);
+    void Open(u8 uniform_buffer_level = 0, std::string_view profile = {});
     void Close();
     [[nodiscard]] bool IsOpened() const {
         return opened;
     }
     void FinishPreload();
     /// gow3: removes every cached blob (an incompatible cache is rebuilt, not ignored).
-    void Clear();
+    bool Clear();
 
     bool Save(BlobType type, const std::string& name, std::vector<u8>&& data);
     bool Save(BlobType type, const std::string& name, std::vector<u32>&& data);

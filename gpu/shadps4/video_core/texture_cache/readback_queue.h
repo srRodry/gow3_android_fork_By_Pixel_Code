@@ -18,7 +18,21 @@ public:
         bool watched = true; ///< still protects its pages (see ReleaseOutside)
     };
     bool CanFit(std::uint64_t size) const {
-        return entries.size() < 64 && size <= MaxBytes && bytes <= MaxBytes - size;
+        return entries.size() < MaxEntries && size <= MaxBytes && bytes <= MaxBytes - size;
+    }
+    // Smallest submission we need to retire for an incoming copy. Oversized
+    // requests can never fit and use the caller's synchronous fallback.
+    std::uint64_t TickToFit(std::uint64_t size) const {
+        if (size > MaxBytes || CanFit(size)) return 0;
+        auto remaining = bytes;
+        auto count = entries.size();
+        for (const auto& entry : entries) {
+            remaining -= entry.size;
+            if (--count < MaxEntries && remaining <= MaxBytes - size) {
+                return entry.tick;
+            }
+        }
+        return 0;
     }
     void Push(std::uint64_t address, std::uint64_t size, std::uint64_t tick, Payload payload) {
         assert(CanFit(size));
@@ -94,6 +108,7 @@ private:
         if (!exact) return OverlapsPage(entry, address, size);
         return size && address < entry.address + entry.size && entry.address < address + size;
     }
+    static constexpr unsigned MaxEntries = 64;
     static constexpr std::uint64_t MaxBytes = 64ull << 20;
     std::deque<Entry> entries;
     std::uint64_t bytes = 0;

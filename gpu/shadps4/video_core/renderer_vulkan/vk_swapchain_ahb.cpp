@@ -6,6 +6,7 @@
 #include <poll.h>
 #include <unistd.h>
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -16,6 +17,7 @@
 #include "sdl_window.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_swapchain_ahb.h"
+#include "video_core/renderer_vulkan/vk_wait_diagnostics.h"
 
 namespace Vulkan {
 
@@ -39,14 +41,17 @@ u32 BufferCount(u32 framegen_multiplier = 0) {
     return 3;
 }
 
-/// Waits (up to timeout_ms) for a sync file to signal. True when signaled.
-bool WaitSyncFile(int fd, int timeout_ms) {
+/// Waits for a sync file: 1 on signal, 0 on timeout, negative errno on failure.
+int WaitSyncFile(int fd, int timeout_ms) {
     pollfd pfd{fd, POLLIN, 0};
     int ready;
     do {
         ready = poll(&pfd, 1, timeout_ms);
     } while (ready < 0 && errno == EINTR);
-    return ready > 0;
+    if (ready < 0) return -errno;
+    if (!ready) return 0;
+    if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) return -EIO;
+    return (pfd.revents & POLLIN) ? 1 : -EIO;
 }
 
 } // namespace
@@ -311,9 +316,10 @@ void Swapchain::PeerGone() const {
 }
 
 void Swapchain::HandleRelease(Gow3Present::Release& release) {
-    if (release.generation != generation || release.index >= buffers.size()) {
+    if (release.generation != generation || release.index >= buffers.size() ||
+        !buffers[release.index].app_owned) {
         if (release.fence_fd >= 0) {
-            close(release.fence_fd); // a buffer of a set that is gone
+            close(release.fence_fd); // obsolete or duplicate release
         }
         return;
     }
@@ -321,12 +327,13 @@ void Swapchain::HandleRelease(Gow3Present::Release& release) {
     if (buffer.release_fd >= 0) {
         close(buffer.release_fd);
     }
+    buffer.app_owned = false;
     buffer.release_fd = release.fence_fd;
     free_queue.push_back(release.index);
 }
 
 bool Swapchain::AcquireNextImage() {
-    if (zero_extent || buffers.empty()) {
+    if (needs_recreation || zero_extent || buffers.empty()) {
         needs_recreation = true;
         return false;
     }
@@ -343,32 +350,40 @@ bool Swapchain::AcquireNextImage() {
         HandleRelease(release);
     }
     // All buffers are at the app: the display is slower than the game. Wait for one.
-    const auto wait_start = std::chrono::steady_clock::now();
-    bool warned = false;
-    while (free_queue.empty()) {
-        const int got = client.WaitRelease(release, 1000);
-        if (got < 0) {
-            PeerGone();
-        }
-        if (got > 0) {
-            HandleRelease(release);
-        } else if (!warned && std::chrono::steady_clock::now() - wait_start > std::chrono::seconds(5)) {
-            warned = true;
-            LOG_WARNING(Render_Vulkan, "AHB swapchain: no buffer released by the app for 5 s");
+    if (free_queue.empty()) {
+        const auto wait_start = std::chrono::steady_clock::now();
+        bool warned = false;
+        do {
+            const int got = client.WaitRelease(release, 1000);
+            if (got < 0) {
+                PeerGone();
+            }
+            if (got > 0) {
+                HandleRelease(release);
+            } else if (!warned &&
+                       std::chrono::steady_clock::now() - wait_start > std::chrono::seconds(5)) {
+                warned = true;
+                LOG_WARNING(Render_Vulkan, "AHB swapchain: no buffer released by the app for 5 s");
+            }
+        } while (free_queue.empty());
+        if (WaitDiagnostics::Enabled()) {
+            const auto elapsed = std::chrono::steady_clock::now() - wait_start;
+            WaitDiagnostics::Get().Add("AHB release queue", 0, 0,
+                std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
         }
     }
     image_index = free_queue.front();
     free_queue.pop_front();
-    ImportAcquire(image_index);
+    needs_recreation = !ImportAcquire(image_index);
     return !needs_recreation;
 }
 
-void Swapchain::ImportAcquire(u32 index) {
+bool Swapchain::ImportAcquire(u32 index) {
     Buffer& buffer = buffers[index];
     buffer.acquire_imported = false;
     const int fd = buffer.release_fd;
     if (fd < 0) {
-        return; // never shown, or released at once: nothing to wait for
+        return true; // never shown, or released at once: nothing to wait for
     }
     buffer.release_fd = -1;
     if (sync_import_ok) {
@@ -381,7 +396,7 @@ void Swapchain::ImportAcquire(u32 index) {
         const auto result = instance.GetDevice().importSemaphoreFdKHR(import_info);
         if (result == vk::Result::eSuccess) {
             buffer.acquire_imported = true; // the driver owns the fd now
-            return;
+            return true;
         }
         LOG_WARNING(Render_Vulkan,
                     "Importing the release fence failed ({}): waiting for fences on the CPU instead",
@@ -389,10 +404,26 @@ void Swapchain::ImportAcquire(u32 index) {
         sync_import_ok = false;
     }
     // CPU wait: the fence signals when the display is done with the buffer.
-    while (!WaitSyncFile(fd, 1000)) {
+    const bool diagnose = WaitDiagnostics::Enabled();
+    const auto start = diagnose ? std::chrono::steady_clock::now()
+                                : std::chrono::steady_clock::time_point{};
+    int status;
+    while ((status = WaitSyncFile(fd, 1000)) == 0) {
         LOG_WARNING(Render_Vulkan, "AHB swapchain: release fence of buffer {} still pending", index);
     }
     close(fd);
+    if (status < 0) {
+        LOG_WARNING(Render_Vulkan,
+                    "AHB swapchain: release fence of buffer {} failed ({}), recreating buffers",
+                    index, status);
+        return false; // The compositor may still own this buffer.
+    }
+    if (diagnose) {
+        const auto elapsed = std::chrono::steady_clock::now() - start;
+        WaitDiagnostics::Get().Add("AHB release fence", 0, 0,
+            std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count());
+    }
+    return true;
 }
 
 int Swapchain::ExportPresentReady() {
@@ -424,7 +455,7 @@ bool Swapchain::Present() {
         if (!client.SendFrame(generation, image_index, frame_counter, width, height, fence_fd)) {
             PeerGone();
         }
-        // The buffer is the app's until its release.
+        buffers[image_index].app_owned = true;
     } else {
         // Nobody shows it: the sync file is dropped, the buffer is free at once.
         free_queue.push_back(image_index);

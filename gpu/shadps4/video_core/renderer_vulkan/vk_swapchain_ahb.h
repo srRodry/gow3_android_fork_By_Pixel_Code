@@ -96,6 +96,7 @@ private:
         vk::DeviceMemory memory{};
         vk::ImageView view{};
         int release_fd{-1}; ///< the app's release fence of the last frame, until it is waited on
+        bool app_owned = false;
         bool acquire_imported{false}; ///< release_fd was imported into image_acquired[index]
     };
 
@@ -104,7 +105,7 @@ private:
     void HandleRelease(Gow3Present::Release& release);
     void PeerGone() const;
     int ExportPresentReady();
-    void ImportAcquire(u32 index);
+    bool ImportAcquire(u32 index);
 
 private:
     const Instance& instance;

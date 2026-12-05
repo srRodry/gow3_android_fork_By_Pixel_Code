@@ -59,6 +59,16 @@ int main() {
     });
     assert(watched == 2 && published_released == 1);
 
+    {
+        VideoCore::ReadbackQueue<int> pressure;
+        pressure.Push(0, 32ull << 20, 21, 1);
+        pressure.Push(0, 16ull << 20, 22, 2);
+        pressure.Push(0, 16ull << 20, 23, 3);
+        assert(pressure.TickToFit(16ull << 20) == 21);
+        assert(pressure.TickToFit(40ull << 20) == 22);
+        assert(pressure.TickToFit(65ull << 20) == 0);
+    }
+
     // A drain queries the driver's timeline at most once, even when the first
     // refresh completes more than one copy. Entries after it stay pending.
     queue.Push(0x40000, 8, 11, 9);

@@ -282,16 +282,21 @@ void TextureCache::ProcessDownloadImages() {
         for (const ImageId image_id : download_images) {
             const auto& image = slot_images[image_id];
             if (False(image.flags & ImageFlagBits::GpuModified)) continue;
-            const u64 size = u64{image.info.pitch} * image.info.size.height *
-                image.info.size.depth * image.info.resources.layers * (image.info.num_bits / 8);
-            if (!pending_readbacks.CanFit(size)) {
-                ++readbacks_waited;
-                scheduler.Finish();
-                RetireReadbacks();
-            }
             if (auto copy = RecordImageDownload(image_id)) {
+                const u64 copy_tick = scheduler.CurrentTick();
+                if (const u64 tick = pending_readbacks.TickToFit(copy->size)) {
+                    ++readbacks_waited;
+                    Gow3Stats::Timer readback_timer{Gow3Stats::t_readback_wait};
+                    scheduler.Wait(tick);
+                    RetireReadbacks();
+                }
                 if (!pending_readbacks.CanFit(copy->size)) {
-                    scheduler.Finish();
+                    ++readbacks_waited;
+                    {
+                        Gow3Stats::Timer readback_timer{Gow3Stats::t_readback_wait};
+                        scheduler.Wait(copy_tick);
+                    }
+                    RetireReadbacks();
                     copy->staging.Invalidate();
                     Core::Memory::Instance()->TryWriteBacking(
                         std::bit_cast<u8*>(copy->guest_address), copy->staging.mapped, copy->size);
@@ -311,8 +316,7 @@ void TextureCache::ProcessDownloadImages() {
                                      slot->cpu_accesses, image.info.pixel_format};
                         }
                     }
-                    pending_readbacks.Push(copy->guest_address, copy->size,
-                        scheduler.CurrentTick(), copy->staging);
+                    pending_readbacks.Push(copy->guest_address, copy->size, copy_tick, copy->staging);
                     has_pending_readbacks.store(true, std::memory_order_release);
                     ++readbacks_queued;
                     readbacks_peak_bytes = std::max(readbacks_peak_bytes, pending_readbacks.Bytes());

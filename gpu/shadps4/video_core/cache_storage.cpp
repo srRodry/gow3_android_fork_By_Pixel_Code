@@ -18,11 +18,10 @@
 #include <future>
 #include <mutex>
 #include <queue>
+#include <utility>
 
 namespace {
 
-std::mutex submit_mutex{};
-u32 num_requests{};
 std::condition_variable_any request_cv{};
 std::queue<std::packaged_task<void()>> req_queue{};
 std::mutex m_request{};
@@ -37,34 +36,18 @@ namespace Storage {
 void ProcessIO(const std::stop_token& stoken) {
     Common::SetCurrentThreadName("shadPS4:PipelineCacheIO");
 
-    while (!stoken.stop_requested()) {
+    for (;;) {
+        std::packaged_task<void()> request;
         {
-            std::unique_lock lk{submit_mutex};
-            Common::CondvarWait(request_cv, lk, stoken, [&] { return num_requests; });
-        }
-
-        if (stoken.stop_requested()) {
-            break;
-        }
-
-        while (num_requests) {
-            std::packaged_task<void()> request{};
-            {
-                std::scoped_lock lock{m_request};
-                if (req_queue.empty()) {
-                    continue;
-                }
-                request = std::move(req_queue.front());
-                req_queue.pop();
+            std::unique_lock lock{m_request};
+            Common::CondvarWait(request_cv, lock, stoken, [] { return !req_queue.empty(); });
+            if (req_queue.empty()) {
+                return; // Stop requested and all queued cache writes have completed.
             }
-
-            if (request.valid()) {
-                request();
-                request.get_future().wait();
-            }
-
-            --num_requests;
+            request = std::move(req_queue.front());
+            req_queue.pop();
         }
+        request();
     }
 }
 
@@ -87,7 +70,7 @@ constexpr std::string GetBlobFileExtension(BlobType type) {
     }
 }
 
-void DataBase::Open(u8 uniform_buffer_level) {
+void DataBase::Open(u8 uniform_buffer_level, std::string_view profile) {
     if (opened) {
         return;
     }
@@ -101,6 +84,7 @@ void DataBase::Open(u8 uniform_buffer_level) {
     using namespace Common::FS;
     if (EmulatorSettings.IsPipelineCacheArchived()) {
         mz_zip_zero_struct(&zip_ar);
+        ar_is_read_only = true;
 
         cache_path = GetUserPath(PathType::CacheDir) /
                      std::filesystem::path{cache_name}.replace_extension(".zip");
@@ -111,12 +95,22 @@ void DataBase::Open(u8 uniform_buffer_level) {
             LOG_INFO(Render, "Cache archive {} is not found or archive is corrupted",
                      cache_path.string().c_str());
             mz_zip_reader_end(&zip_ar);
-            mz_zip_writer_init_file(&zip_ar, cache_path.string().c_str(), 0);
+            if (!mz_zip_writer_init_file(&zip_ar, cache_path.string().c_str(), 0)) {
+                return;
+            }
+            ar_is_read_only = false;
         }
     } else {
         cache_path = GetUserPath(PathType::CacheDir) / cache_name;
-        if (!std::filesystem::exists(cache_path)) {
-            std::filesystem::create_directories(cache_path);
+        if (!profile.empty()) {
+            cache_path /= std::filesystem::path{profile};
+        }
+        std::error_code error;
+        std::filesystem::create_directories(cache_path, error);
+        if (error) {
+            LOG_WARNING(Render, "Cannot open pipeline cache {}: {}", cache_path.string(),
+                        error.message());
+            return;
         }
     }
 
@@ -133,8 +127,12 @@ void DataBase::Close() {
     io_worker.join();
 
     if (EmulatorSettings.IsPipelineCacheArchived()) {
-        mz_zip_writer_finalize_archive(&zip_ar);
-        mz_zip_writer_end(&zip_ar);
+        if (ar_is_read_only) {
+            mz_zip_reader_end(&zip_ar);
+        } else {
+            mz_zip_writer_finalize_archive(&zip_ar);
+            mz_zip_writer_end(&zip_ar);
+        }
     }
 
     opened = false;
@@ -142,41 +140,50 @@ void DataBase::Close() {
 }
 
 template <typename T>
-bool WriteVector(const BlobType type, std::filesystem::path&& path_, std::vector<T>&& v) {
+bool WriteFileAtomically(const std::filesystem::path& path, const std::vector<T>& data) {
+    using namespace Common::FS;
+    auto temp = path;
+    temp += ".tmp";
     {
-        auto request = std::packaged_task<void()>{[=]() {
-            auto path{path_};
-            path.replace_extension(GetBlobFileExtension(type));
-            if (EmulatorSettings.IsPipelineCacheArchived()) {
-                ASSERT_MSG(!ar_is_read_only,
-                           "The archive is read-only. Did you forget to call `FinishPreload`?");
-                if (!mz_zip_writer_add_mem(&zip_ar, path.string().c_str(), v.data(),
-                                           v.size() * sizeof(T), MZ_BEST_COMPRESSION)) {
-                    LOG_ERROR(Render, "Failed to add {} to the archive", path.string().c_str());
-                }
-            } else {
-                // gow3: write beside and rename into place, so a game that ends during the
-                // write (the queue is not drained at exit) never leaves a truncated blob that
-                // the next start would load.
-                using namespace Common::FS;
-                auto temp{path};
-                temp += ".tmp";
-                {
-                    const auto file = IOFile{temp, FileAccessMode::Create};
-                    if (!file.IsOpen() || file.Write(v) != v.size()) {
-                        return;
-                    }
-                }
-                std::error_code error;
-                std::filesystem::rename(temp, path, error);
-            }
-        }};
+        const auto file = IOFile{temp, FileAccessMode::Create};
+        if (!file.IsOpen() || file.Write(data) != data.size()) {
+            return false;
+        }
+    }
+    std::error_code error;
+    std::filesystem::rename(temp, path, error);
+    return !error;
+}
+
+template <typename T>
+bool WriteVector(const BlobType type, std::filesystem::path&& path, std::vector<T>&& data) {
+    path.replace_extension(GetBlobFileExtension(type));
+    const bool archived = EmulatorSettings.IsPipelineCacheArchived();
+    if (type == BlobType::ShaderProfile && !archived) {
+        // Publish the profile before queuing any blobs that depend on it.
+        // Android can kill the game process without running the queue's shutdown.
+        const bool saved = WriteFileAtomically(path, data);
+        if (!saved) LOG_ERROR(Render, "Failed to save the pipeline cache profile {}", path.string());
+        return saved;
+    }
+    auto request = std::packaged_task<void()>{[archived, path = std::move(path), data = std::move(data)] {
+        if (!archived) {
+            WriteFileAtomically(path, data);
+            return;
+        }
+        if (ar_is_read_only) {
+            LOG_ERROR(Render, "Cannot save {}: pipeline cache archive is read-only", path.string());
+            return;
+        }
+        if (!mz_zip_writer_add_mem(&zip_ar, path.string().c_str(), data.data(),
+                                   data.size() * sizeof(T), MZ_BEST_COMPRESSION)) {
+            LOG_ERROR(Render, "Failed to add {} to the archive", path.string().c_str());
+        }
+    }};
+    {
         std::scoped_lock lock{m_request};
         req_queue.emplace(std::move(request));
     }
-
-    std::scoped_lock lk{submit_mutex};
-    ++num_requests;
     request_cv.notify_one();
     return true;
 }
@@ -301,23 +308,35 @@ void DataBase::ForEachBlob(BlobType type, const std::function<void(std::vector<u
     }
 }
 
-void DataBase::Clear() {
+bool DataBase::Clear() {
     if (!opened || EmulatorSettings.IsPipelineCacheArchived()) {
-        return;
+        return false;
     }
     std::error_code ec;
     u64 removed = 0;
-    for (const auto& entry : std::filesystem::directory_iterator(cache_path, ec)) {
-        if (entry.is_regular_file(ec) && std::filesystem::remove(entry.path(), ec)) {
+    const std::filesystem::directory_iterator end;
+    for (std::filesystem::directory_iterator it(cache_path, ec); !ec && it != end;
+         it.increment(ec)) {
+        if (it->is_regular_file(ec) && std::filesystem::remove(it->path(), ec)) {
             ++removed;
         }
+        if (ec) {
+            break;
+        }
     }
-    LOG_WARNING(Render, "Pipeline cache cleared ({} files): it is rebuilt for this build", removed);
+    if (ec) {
+        LOG_WARNING(Render, "Cannot clear pipeline cache {}: {}", cache_path.string(), ec.message());
+        return false;
+    }
+    if (removed != 0) {
+        LOG_WARNING(Render, "Pipeline cache cleared ({} files)", removed);
+    }
+    return true;
 }
 
 void DataBase::FinishPreload() {
-    if (EmulatorSettings.IsPipelineCacheArchived()) {
-        mz_zip_writer_init_from_reader(&zip_ar, cache_path.string().c_str());
+    if (opened && EmulatorSettings.IsPipelineCacheArchived() && ar_is_read_only &&
+        mz_zip_writer_init_from_reader(&zip_ar, cache_path.string().c_str())) {
         ar_is_read_only = false;
     }
 }
