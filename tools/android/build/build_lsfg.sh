@@ -34,9 +34,18 @@ src=$PWD/.local-deps/android/src/lsfg-vk-build-$LSFG_TAG
 build=$PWD/out/arm64/lsfg-build
 out=$PWD/out/arm64/lsfg
 if [[ ! -d $src/.git ]]; then
-    git clone -q -c advice.detachedHead=false --depth 1 --branch "$LSFG_TAG" --recurse-submodules \
-        --shallow-submodules https://github.com/PancakeTAS/lsfg-vk.git "$src"
+    git clone -q -c advice.detachedHead=false --depth 1 --branch "$LSFG_TAG" \
+        https://github.com/PancakeTAS/lsfg-vk.git "$src"
 fi
+# gow3: the dxbc submodule (https://github.com/PancakeTAS/dxbc.git) was deleted
+# (404), so a fresh --recurse-submodules clone fails asking for credentials.
+# The exact commit lsfg-vk v1.0.0 pins (78ab59a8aaeb43cd1b0a5e91ba86722433a10b78)
+# lives on at GameNative/dxbc, so point the submodule there and init all
+# submodules explicitly. The other submodules (pe-parse, toml11, volk) still
+# come from their upstream URLs.
+git -C "$src" config submodule.thirdparty/dxbc.url https://github.com/GameNative/dxbc.git
+git -C "$src" submodule update --init --depth 1 -- \
+    thirdparty/dxbc thirdparty/pe-parse thirdparty/toml11 thirdparty/volk
 [[ $(git -C "$src" rev-parse --short=7 HEAD) == "$LSFG_COMMIT" ]] ||
     { echo "$src is not at $LSFG_TAG ($LSFG_COMMIT)" >&2; exit 1; }
 # Always the pinned source plus our patches, nothing else.
