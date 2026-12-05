@@ -129,40 +129,50 @@ void DataBase::Close() {
 }
 
 template <typename T>
-bool WriteVector(const BlobType type, std::filesystem::path&& path_, std::vector<T>&& v) {
+bool WriteFileAtomically(const std::filesystem::path& path, const std::vector<T>& data) {
+    using namespace Common::FS;
+    auto temp = path;
+    temp += ".tmp";
     {
-        auto request = std::packaged_task<void()>{[type, path_ = std::move(path_), v = std::move(v)] {
-            auto path{path_};
-            path.replace_extension(GetBlobFileExtension(type));
-            if (EmulatorSettings.IsPipelineCacheArchived()) {
-                if (ar_is_read_only) {
-                    LOG_ERROR(Render, "Cannot save {}: pipeline cache archive is read-only", path);
-                    return;
-                }
-                if (!mz_zip_writer_add_mem(&zip_ar, path.string().c_str(), v.data(),
-                                           v.size() * sizeof(T), MZ_BEST_COMPRESSION)) {
-                    LOG_ERROR(Render, "Failed to add {} to the archive", path.string().c_str());
-                }
-            } else {
-                // Write beside the destination and rename so even process death during
-                // the write leaves the old blob intact.
-                using namespace Common::FS;
-                auto temp{path};
-                temp += ".tmp";
-                {
-                    const auto file = IOFile{temp, FileAccessMode::Create};
-                    if (!file.IsOpen() || file.Write(v) != v.size()) {
-                        return;
-                    }
-                }
-                std::error_code error;
-                std::filesystem::rename(temp, path, error);
-            }
-        }};
+        const auto file = IOFile{temp, FileAccessMode::Create};
+        if (!file.IsOpen() || file.Write(data) != data.size()) {
+            return false;
+        }
+    }
+    std::error_code error;
+    std::filesystem::rename(temp, path, error);
+    return !error;
+}
+
+template <typename T>
+bool WriteVector(const BlobType type, std::filesystem::path&& path, std::vector<T>&& data) {
+    path.replace_extension(GetBlobFileExtension(type));
+    const bool archived = EmulatorSettings.IsPipelineCacheArchived();
+    if (type == BlobType::ShaderProfile && !archived) {
+        // Publish the profile before queuing any blobs that depend on it.
+        // Android can kill the game process without running the queue's shutdown.
+        const bool saved = WriteFileAtomically(path, data);
+        if (!saved) LOG_ERROR(Render, "Failed to save the pipeline cache profile {}", path);
+        return saved;
+    }
+    auto request = std::packaged_task<void()>{[archived, path = std::move(path), data = std::move(data)] {
+        if (!archived) {
+            WriteFileAtomically(path, data);
+            return;
+        }
+        if (ar_is_read_only) {
+            LOG_ERROR(Render, "Cannot save {}: pipeline cache archive is read-only", path);
+            return;
+        }
+        if (!mz_zip_writer_add_mem(&zip_ar, path.string().c_str(), data.data(),
+                                   data.size() * sizeof(T), MZ_BEST_COMPRESSION)) {
+            LOG_ERROR(Render, "Failed to add {} to the archive", path.string().c_str());
+        }
+    }};
+    {
         std::scoped_lock lock{m_request};
         req_queue.emplace(std::move(request));
     }
-
     request_cv.notify_one();
     return true;
 }
